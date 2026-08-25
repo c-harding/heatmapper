@@ -6,7 +6,6 @@
 // The one control the collapsed lines sit in
 .lines {
   display: flex;
-  flex-direction: column;
   border-radius: var(--control-border-radius);
 
   .uiSummaryGroup:not(.isExpanded) & {
@@ -16,6 +15,33 @@
   &:focus-visible {
     outline: 2px solid AccentColor;
     outline-offset: 2px;
+  }
+}
+
+.linesInner {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+// Mirrored in a right-to-left page, so it always points the way the text runs
+.chevron {
+  flex: none;
+  align-self: center;
+  color: var(--color-weak);
+
+  // Out into the sidebar's padding, so it sits by the edge
+  margin-inline-end: -0.5rem;
+
+  &:dir(rtl) {
+    transform: scaleX(-1);
+  }
+
+  // Answers a hover anywhere in the block, which is all one control
+  .lines:hover &,
+  .lines:focus-visible & {
+    color: var(--color-full);
   }
 }
 

@@ -74,7 +74,15 @@ function onKeydown(event: KeyboardEvent) {
       @click="onClick"
       @keydown="onKeydown"
     >
-      <slot />
+      <div :class="style.linesInner"><slot /></div>
+      <UIIcon
+        v-show="!expanded"
+        :class="style.chevron"
+        icon="chevron_right"
+        aria-hidden="true"
+        inline
+        large
+      />
     </div>
   </div>
 </template>
