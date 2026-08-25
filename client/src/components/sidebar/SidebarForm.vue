@@ -164,10 +164,7 @@ watch([start, end, () => activityStore.useRoutes], () => {
 
 <style module lang="scss">
 .sidebarForm {
-  // Named so a control at the edge can reach back into it for a wider target
-  --form-inline-padding: 1rem;
-
-  padding-inline: var(--form-inline-padding);
+  padding-inline: 1rem;
   display: flex;
   flex-direction: column;
   gap: 0.5em;
