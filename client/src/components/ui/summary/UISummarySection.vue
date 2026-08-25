@@ -73,8 +73,10 @@ const summary = computed(() =>
   >
     <div :class="style.sectionHeader">
       <UIIcon :class="style.headerIcon" :icon aria-hidden="true" inline />
-      <h3 :id="headingId" :class="style.headerHeading">{{ heading }}</h3>
-      <span :class="style.headerMeta"><slot name="meta" /></span>
+      <div :class="style.headerText">
+        <h3 :id="headingId" :class="style.headerHeading">{{ heading }}</h3>
+        <span :class="style.headerMeta"><slot name="meta" /></span>
+      </div>
     </div>
     <div :class="style.sectionBody"><slot /></div>
   </section>

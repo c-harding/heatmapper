@@ -1,6 +1,22 @@
 // The stub's height, and so the offset the headings pin at
 $stub-height: 1.75rem;
 
+// The column every row of the block shares, open or closed, so nothing moves sideways between them
+$icon-column: 1em;
+$icon-gap: 0.5rem;
+
+@mixin spine-row {
+  display: grid;
+  grid-template-columns: $icon-column 1fr;
+  gap: $icon-gap;
+}
+
+@mixin spine-text {
+  min-width: 0;
+  border-inline-start: 1px solid var(--background-mid);
+  padding-inline-start: 0.5rem;
+}
+
 .uiSummaryGroup {
   display: flex;
   flex-direction: column;
@@ -49,9 +65,7 @@ $stub-height: 1.75rem;
 }
 
 .line {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.5rem;
+  @include spine-row;
 
   // A line is an icon tall; the text beside it is shorter
   min-height: calc(1em + 0.25rem);
@@ -68,12 +82,10 @@ $stub-height: 1.75rem;
 
 // The rule runs unbroken because each cell fills its line
 .lineText {
-  min-width: 0;
+  @include spine-text;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  border-inline-start: 1px solid var(--background-mid);
-  padding-inline-start: 0.5rem;
 }
 
 .summary {
@@ -112,16 +124,13 @@ $stub-height: 1.75rem;
 .section {
   display: flex;
   flex-direction: column;
-  padding-block-end: 0.5rem;
 
   // Clears the stub when a section is scrolled to the top
   scroll-margin-block-start: $stub-height;
 }
 
 .sectionHeader {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  @include spine-row;
   min-height: 1.75rem;
 
   // Holds under the stub until its own section has gone by
@@ -136,7 +145,15 @@ $stub-height: 1.75rem;
 }
 
 .headerIcon {
+  align-self: center;
   color: var(--color-weak);
+}
+
+.headerText {
+  @include spine-text;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .headerHeading {
@@ -157,7 +174,11 @@ $stub-height: 1.75rem;
 }
 
 .sectionBody {
+  @include spine-text;
   display: flex;
   flex-direction: column;
-  padding-block-start: 0.5rem;
+  margin-inline-start: calc($icon-column + $icon-gap);
+
+  // Inside the rule, so that it carries on across the space between one section and the next
+  padding-block: 0.5rem;
 }
