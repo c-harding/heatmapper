@@ -4,6 +4,7 @@ $stub-height: 1.75rem;
 // The column every row of the block shares, open or closed, so nothing moves sideways between them
 $icon-column: 1em;
 $icon-gap: 0.5rem;
+$row-height: calc($icon-column + 0.25rem);
 
 @mixin spine-row {
   display: grid;
@@ -25,6 +26,7 @@ $icon-gap: 0.5rem;
 // The one control the collapsed lines sit in
 .lines {
   display: flex;
+  flex-direction: column;
   border-radius: var(--control-border-radius);
 
   .uiSummaryGroup:not(.isExpanded) & {
@@ -37,25 +39,16 @@ $icon-gap: 0.5rem;
   }
 }
 
-.linesInner {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
+// The block's own control, at the head of the column the section icons sit in
+.chevronRow {
+  @include spine-row;
+  align-items: center;
+  min-height: $row-height;
 }
 
-// Mirrored in a right-to-left page, so it always points the way the text runs
 .chevron {
-  flex: none;
   align-self: center;
   color: var(--color-weak);
-
-  // Out into the sidebar's padding, so it sits by the edge
-  margin-inline-end: -0.5rem;
-
-  &:dir(rtl) {
-    transform: scaleX(-1);
-  }
 
   // Answers a hover anywhere in the block, which is all one control
   .lines:hover &,
@@ -68,7 +61,7 @@ $icon-gap: 0.5rem;
   @include spine-row;
 
   // A line is an icon tall; the text beside it is shorter
-  min-height: calc(1em + 0.25rem);
+  min-height: $row-height;
 }
 
 .lineIcon {
