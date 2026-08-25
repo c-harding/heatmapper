@@ -42,7 +42,7 @@ const continueLogin = computed(() =>
 const settingsOpen = ref(false);
 
 /** Whether the sections are showing their contents rather than their summaries. */
-const formExpanded = ref(false);
+const expanded = defineModel<boolean>('expanded', { default: false });
 
 function onLogout(): void {
   document.cookie = `token=;expires=${new Date(0).toUTCString()}`;
@@ -141,7 +141,7 @@ watch([start, end, () => activityStore.useRoutes], () => {
       @login="continueLogin($event)"
     />
     <LoadingStatus v-else :useRoutes="activityStore.useRoutes" :error="activityStore.error" />
-    <UISummaryGroup v-model:expanded="formExpanded" heading="Filters &amp; view">
+    <UISummaryGroup v-model:expanded="expanded" heading="Filters &amp; view">
       <SidebarDateFilter v-model:start="start" v-model:end="end" />
       <SidebarFilter />
       <SidebarDisplayOptions />

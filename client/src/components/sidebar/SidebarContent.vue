@@ -32,6 +32,9 @@ const totals = computed(() =>
 
 const sidebarItemListRef = ref<HTMLElement>();
 
+/** Held here rather than in the form, because the totals below it pin differently while it is. */
+const formExpanded = ref(false);
+
 const stickyTotals = computed(() => totals.value.showSelected || !!activityStore.groupLevel);
 
 const statsHeight = 50;
@@ -53,10 +56,14 @@ watch(selectionStore.selected, async () => {
 
 <template>
   <div :class="$style.sidebarContent">
-    <SidebarForm />
+    <SidebarForm v-model:expanded="formExpanded" />
     <div
       v-if="selectionStore.visibleItems?.length"
-      :class="[$style.sidebarTotalsContainer, stickyTotals && $style.stickyTotals]"
+      :class="[
+        $style.sidebarTotalsContainer,
+        stickyTotals && $style.stickyTop,
+        formExpanded && $style.stickyBottom,
+      ]"
     >
       <button
         v-if="expandableGroups.hasGroups.value"
@@ -111,12 +118,19 @@ watch(selectionStore.selected, async () => {
   padding-inline: 1em;
   height: calc(v-bind(statsHeight) * 1px);
   margin-block: -1em;
-  top: 0;
   background-color: var(--background-full);
   z-index: 2;
 
-  &.stickyTotals {
+  // Pinned to whichever edge the scroll runs past: the top while the list scrolls under it
+  &.stickyTop {
     position: sticky;
+    top: 0;
+  }
+
+  // and the bottom while the controls are open, so the totals answer as the filters change
+  &.stickyBottom {
+    position: sticky;
+    bottom: 0;
   }
 }
 
