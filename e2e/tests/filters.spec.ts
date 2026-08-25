@@ -8,7 +8,14 @@ import {
   type StravaActivity,
   type StravaRoute,
 } from './data';
-import { activitiesAsShown, expectAllActivities, loadButton, logIn, totals } from './helpers';
+import {
+  activitiesAsShown,
+  expectAllActivities,
+  loadButton,
+  logIn,
+  openControls,
+  totals,
+} from './helpers';
 import { expect, newContext, test } from './test';
 
 /** A filter control, found by the name beside it */
@@ -38,7 +45,7 @@ test.describe('activity filters', () => {
     await logIn(page);
     await expectAllActivities(page);
     activities = await activitiesAsShown(page);
-    await page.getByTitle('Filter').click();
+    await openControls(page, 'Filter');
   });
 
   // Each test puts the filters back, as the next one starts from what it leaves
@@ -163,7 +170,7 @@ test.describe('activity filters', () => {
     const both = count(activities, (a) => a.sport_type === 'Ride' && !a.commute);
     await expect(totals(page)).toHaveText(both);
 
-    // The Filter tab's own Clear, beside its heading, not the one at the top that discards the cache
+    // The Filter section's own Clear, beside its heading, not the one at the top that discards the cache
     const clearOrUndo = page
       .getByRole('region', { name: 'Filter', exact: true })
       .getByRole('button', { name: /^(Clear|Undo)$/ });
@@ -193,7 +200,7 @@ test.describe('route filters', () => {
     await logIn(page);
     routes = await mockRoutes();
     await expect(totals(page)).toHaveText(routesText(routes.length));
-    await page.getByTitle('Filter').click();
+    await openControls(page, 'Filter');
   });
 
   // Each test puts the filters back, as the next one starts from what it leaves
@@ -227,7 +234,7 @@ test('a filter switched on in the filter help appears in the panel', async ({ br
   const context = await newContext(browser, CONTEXT_OPTIONS);
   const page = await context.newPage();
   await page.goto('/');
-  await page.getByTitle('Filter').click();
+  await openControls(page, 'Filter');
   await expect(field(page, 'Distance')).toBeHidden();
 
   await page.getByRole('button', { name: 'Fields' }).click();

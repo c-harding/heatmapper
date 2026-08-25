@@ -7,7 +7,7 @@ import {
   normaliseSpaces,
   type StravaActivity,
 } from './data';
-import { activitiesAsShown, expectAllActivities, loadButton, logIn } from './helpers';
+import { activitiesAsShown, expectAllActivities, loadButton, logIn, openControls } from './helpers';
 import { expect, newContext, test } from './test';
 
 const LEVELS: [Grouping, string][] = [
@@ -24,7 +24,7 @@ const groupBy = (page: Page) =>
     .filter({ has: page.locator('xpath=./span[normalize-space()="Group by"]') })
     .locator('select');
 
-/** The sidebar's groups, found by the label each has */
+/** The sidebar's groups of activities, each named by its label */
 const groups = (page: Page) => page.locator('[role="group"][aria-labelledby]');
 
 /** Each group's label and count, as the sidebar shows them */
@@ -52,7 +52,7 @@ async function loadedPage(browser: Browser, timezoneId = 'UTC') {
   await loadButton(page).click();
   await logIn(page);
   await expectAllActivities(page);
-  await page.getByTitle('Grouping').click();
+  await openControls(page, 'Grouping');
   return { context, page };
 }
 
@@ -84,13 +84,13 @@ test.describe('grouping', () => {
   }
 
   test('groups count only what the filter lets through', async () => {
-    await page.getByTitle('Filter').click();
+    await openControls(page, 'Filter');
     await page
       .locator('label')
       .filter({ has: page.locator('xpath=./span[normalize-space()="Sport type"]') })
       .locator('select')
       .selectOption({ label: 'Biking' });
-    await page.getByTitle('Grouping').click();
+    await openControls(page, 'Grouping');
     await groupBy(page).selectOption({ label: 'Month' });
 
     const rides = activities.filter((activity) => activity.sport_type === 'Ride');

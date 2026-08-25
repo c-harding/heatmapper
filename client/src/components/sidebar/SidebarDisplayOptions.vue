@@ -3,11 +3,8 @@ import { computed } from 'vue';
 
 import { useActivityStore } from '@/stores/ActivityStore';
 
-import UIVerticalTab from '../ui/tabs/UIVerticalTab.vue';
-import { type Tab } from '../ui/tabs/UIVerticalTabContainer.vue';
+import UISummarySection from '../ui/summary/UISummarySection.vue';
 import UICheckbox from '../ui/UICheckbox.vue';
-
-defineProps<{ tab: Tab<string> }>();
 
 const activityStore = useActivityStore();
 
@@ -23,15 +20,15 @@ const isActive = computed(() => activityStore.displayOptions.showActivities);
 </script>
 
 <template>
-  <UIVerticalTab
+  <UISummarySection
     v-if="activityStore.useRoutes"
-    :tab
+    section="display"
     icon="visibility"
     heading="Display"
     :summary
     :isActive
   >
-    <template #expanded>
+    <template #default>
       <UICheckbox
         v-model="activityStore.displayOptions.showActivities"
         title="Show past activities as a background layer"
@@ -40,5 +37,5 @@ const isActive = computed(() => activityStore.displayOptions.showActivities);
         Show past activities
       </UICheckbox>
     </template>
-  </UIVerticalTab>
+  </UISummarySection>
 </template>

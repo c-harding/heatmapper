@@ -1,22 +1,21 @@
 import { type Locator, type Page } from '@playwright/test';
 
 import { contextWithAllFilters } from './data';
+import { openControls } from './helpers';
 import { expect, test } from './test';
 
-/** A tab of the sidebar, opened if it is closed */
-async function openTab(page: Page, name: string) {
-  const tab = page.locator(`section[aria-label="${name}"]`);
-  const header = tab.locator('button[aria-expanded]');
-  if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
-  return tab;
+/** A section of the sidebar's controls, opened if they are closed */
+async function openSection(page: Page, name: string) {
+  await openControls(page, name);
+  return page.getByRole('region', { name, exact: true });
 }
 
-const button = (tab: Locator, label: string) =>
-  tab.getByRole('button', { name: label, exact: true });
+const button = (section: Locator, label: string) =>
+  section.getByRole('button', { name: label, exact: true });
 
 test('dates: a clear can be undone, until a date is chosen', async ({ page }) => {
   await page.goto('/');
-  const dates = await openTab(page, 'Dates');
+  const dates = await openSection(page, 'Dates');
   const start = dates.locator('input[type=date]').first();
 
   await start.fill('2024-03-01');
@@ -35,7 +34,7 @@ test('filter: a clear can be undone, until a filter is set', async ({ browser })
   const context = await contextWithAllFilters(browser);
   const page = await context.newPage();
   await page.goto('/');
-  const filter = await openTab(page, 'Filter');
+  const filter = await openSection(page, 'Filter');
   const sportType = filter.locator('select').first();
   const minDistance = filter.locator('input[type=number]').first();
 
@@ -61,7 +60,7 @@ test('selection: a reset can be undone across a switch of item type, until the m
   page,
 }) => {
   await page.goto('/');
-  let selection = await openTab(page, 'Selection');
+  let selection = await openSection(page, 'Selection');
   const mode = () => selection.getByRole('checkbox', { name: 'Multiple selection mode' });
 
   await mode().check();
@@ -70,7 +69,7 @@ test('selection: a reset can be undone across a switch of item type, until the m
 
   await page.getByRole('button', { name: 'Routes' }).click();
   await page.getByRole('button', { name: 'Activities' }).click();
-  selection = await openTab(page, 'Selection');
+  selection = await openSection(page, 'Selection');
   await button(selection, 'Undo').click();
   await expect(mode()).toBeChecked();
 
@@ -84,7 +83,7 @@ test('filter: restoring the default can be undone, and does not mix with a clear
   page,
 }) => {
   await page.goto('/');
-  const filter = await openTab(page, 'Filter');
+  const filter = await openSection(page, 'Filter');
   const sportType = filter.locator('select').first();
   const chosen = sportType.locator('option:checked');
 

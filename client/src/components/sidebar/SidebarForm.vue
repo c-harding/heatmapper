@@ -11,7 +11,7 @@ import { useResettingRef } from '@/utils/resetting-ref';
 import SegmentedControl from '../segmented-control/SegmentedControl.vue';
 import SegmentedControlItem from '../segmented-control/SegmentedControlItem.vue';
 import { TooltipError } from '../tooltip/TooltipError';
-import UIVerticalTabContainer from '../ui/tabs/UIVerticalTabContainer.vue';
+import UISummaryGroup from '../ui/summary/UISummaryGroup.vue';
 import UIButton from '../ui/UIButton.vue';
 import UIButtonGroup from '../ui/UIButtonGroup.vue';
 import UILabelledIcon from '../ui/UILabelledIcon.vue';
@@ -40,6 +40,9 @@ const continueLogin = computed(() =>
 );
 
 const settingsOpen = ref(false);
+
+/** Whether the sections are showing their contents rather than their summaries. */
+const formExpanded = ref(false);
 
 function onLogout(): void {
   document.cookie = `token=;expires=${new Date(0).toUTCString()}`;
@@ -138,13 +141,13 @@ watch([start, end, () => activityStore.useRoutes], () => {
       @login="continueLogin($event)"
     />
     <LoadingStatus v-else :useRoutes="activityStore.useRoutes" :error="activityStore.error" />
-    <UIVerticalTabContainer v-slot="{ makeTab }">
-      <SidebarDateFilter v-model:start="start" v-model:end="end" :tab="makeTab('dates')" />
-      <SidebarFilter :tab="makeTab('filter')" />
-      <SidebarDisplayOptions :tab="makeTab('display')" />
-      <SidebarGroupControl :tab="makeTab('group')" />
-      <SidebarSelectionControls :tab="makeTab('selection')" />
-    </UIVerticalTabContainer>
+    <UISummaryGroup v-model:expanded="formExpanded" heading="Filters &amp; view">
+      <SidebarDateFilter v-model:start="start" v-model:end="end" />
+      <SidebarFilter />
+      <SidebarDisplayOptions />
+      <SidebarGroupControl />
+      <SidebarSelectionControls />
+    </UISummaryGroup>
   </aside>
 
   <UIModal

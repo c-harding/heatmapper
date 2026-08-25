@@ -11,15 +11,12 @@ import {
 } from '@/utils/strings';
 import { useUndoable } from '@/utils/useUndoable';
 
-import UIVerticalTab from '../ui/tabs/UIVerticalTab.vue';
-import { type Tab } from '../ui/tabs/UIVerticalTabContainer.vue';
+import UISummarySection from '../ui/summary/UISummarySection.vue';
 import UIButton from '../ui/UIButton.vue';
 import UIButtonGroup from '../ui/UIButtonGroup.vue';
 import UICheckbox from '../ui/UICheckbox.vue';
 import UIMultiText from '../ui/UIMultiText.vue';
 import SelectionHelp from './SelectionHelp.vue';
-
-defineProps<{ tab: Tab<string> }>();
 
 const activityStore = useActivityStore();
 const selectionStore = useSelectionStore();
@@ -99,8 +96,8 @@ function openHelp() {
 </script>
 
 <template>
-  <UIVerticalTab
-    :tab
+  <UISummarySection
+    section="selection"
     icon="done_all"
     heading="Selection"
     :summary
@@ -121,7 +118,7 @@ function openHelp() {
         />
       </UIButton>
     </template>
-    <template #expanded>
+    <template #default>
       <p v-if="focusedSummary" :class="$style.focused">{{ focusedSummary }}</p>
       <UICheckbox v-model="selectionStore.multiSelectionMode">Multiple selection mode</UICheckbox>
       <UIButtonGroup>
@@ -145,7 +142,7 @@ function openHelp() {
         >
       </UIButtonGroup>
     </template>
-  </UIVerticalTab>
+  </UISummarySection>
   <SelectionHelp v-model="showHelp" />
 </template>
 

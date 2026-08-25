@@ -31,6 +31,14 @@ export const loginPrompt = (page: Page) => page.locator('img[src*="connect-to-st
 
 export const loadButton = (page: Page) => page.getByRole('button', { name: /^(Load|Reload)$/ });
 
+/** Open the sidebar's controls at the section with this heading, unless they are open already */
+export async function openControls(page: Page, heading: string) {
+  const section = page.getByRole('region', { name: heading, exact: true });
+  if (await section.isVisible()) return;
+  await page.getByRole('button', { expanded: false }).getByText(heading, { exact: true }).click();
+  await expect(section).toBeVisible();
+}
+
 /** The totals above the list, which count up as pages arrive */
 export const totals = (page: Page) => page.getByText(/^[\d,]+ (activit(y|ies)|routes?)$/).first();
 

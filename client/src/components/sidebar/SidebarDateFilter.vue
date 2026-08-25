@@ -4,14 +4,11 @@ import { computed } from 'vue';
 import { formatDate, formatDateRange } from '@/utils/numberFormat';
 import { useUndoable } from '@/utils/useUndoable';
 
-import UIVerticalTab from '../ui/tabs/UIVerticalTab.vue';
-import { type Tab } from '../ui/tabs/UIVerticalTabContainer.vue';
+import UISummarySection from '../ui/summary/UISummarySection.vue';
 import UIButton from '../ui/UIButton.vue';
 import UIDateInput from '../ui/UIDateInput.vue';
 import UIMultiText from '../ui/UIMultiText.vue';
 import controlsStyle from './controls.module.scss';
-
-defineProps<{ tab: Tab<string> }>();
 
 const start = defineModel<Date>('start');
 const end = defineModel<Date>('end');
@@ -48,7 +45,13 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <UIVerticalTab :tab icon="date_range" heading="Dates" :summary="[summary]" :isActive>
+  <UISummarySection
+    section="dates"
+    icon="date_range"
+    heading="Dates"
+    :summary="[summary]"
+    :isActive
+  >
     <template #meta>
       <UIButton
         ghost
@@ -62,7 +65,7 @@ const summary = computed(() => {
         />
       </UIButton>
     </template>
-    <template #expanded>
+    <template #default>
       <div :class="controlsStyle.grid">
         <label>
           <span>Start date</span>
@@ -74,15 +77,10 @@ const summary = computed(() => {
         </label>
       </div>
     </template>
-  </UIVerticalTab>
+  </UISummarySection>
 </template>
 
 <style lang="scss" module>
-.content {
-  display: flex;
-  flex-direction: column;
-}
-
 .noPointer {
   pointer-events: none;
 

@@ -3,12 +3,9 @@ import { computed } from 'vue';
 
 import { GroupLevel, useActivityStore } from '@/stores/ActivityStore';
 
-import UIVerticalTab from '../ui/tabs/UIVerticalTab.vue';
-import { type Tab } from '../ui/tabs/UIVerticalTabContainer.vue';
+import UISummarySection from '../ui/summary/UISummarySection.vue';
 import UIDropdown from '../ui/UIDropdown.vue';
 import controlsStyle from './controls.module.scss';
-
-defineProps<{ tab: Tab<string> }>();
 
 const activityStore = useActivityStore();
 
@@ -29,14 +26,14 @@ const summary = computed(
 </script>
 
 <template>
-  <UIVerticalTab
-    :tab
+  <UISummarySection
+    section="group"
     icon="segment"
     :summary="summary"
     heading="Grouping"
     :isActive="activityStore.groupLevel !== GroupLevel.OFF"
   >
-    <template #expanded>
+    <template #default>
       <div :class="controlsStyle.grid">
         <label>
           <span>Group by</span>
@@ -44,5 +41,5 @@ const summary = computed(
         </label>
       </div>
     </template>
-  </UIVerticalTab>
+  </UISummarySection>
 </template>

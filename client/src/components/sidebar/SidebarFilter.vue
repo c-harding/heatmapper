@@ -19,8 +19,7 @@ import { useUndoable } from '@/utils/useUndoable';
 
 import SegmentedControl from '../segmented-control/SegmentedControl.vue';
 import SegmentedControlItem from '../segmented-control/SegmentedControlItem.vue';
-import UIVerticalTab from '../ui/tabs/UIVerticalTab.vue';
-import { type Tab } from '../ui/tabs/UIVerticalTabContainer.vue';
+import UISummarySection from '../ui/summary/UISummarySection.vue';
 import UIButton from '../ui/UIButton.vue';
 import UIButtonGroup from '../ui/UIButtonGroup.vue';
 import UIDropdown, { type DropdownOption } from '../ui/UIDropdown.vue';
@@ -30,8 +29,6 @@ import UIRange from '../ui/UIRange.vue';
 import UITextField from '../ui/UITextField.vue';
 import controlsStyle from './controls.module.scss';
 import FilterHelp from './FilterHelp.vue';
-
-defineProps<{ tab: Tab<string> }>();
 
 const activityStore = useActivityStore();
 
@@ -228,10 +225,9 @@ function openHelp() {
 </script>
 
 <template>
-  <UIVerticalTab
-    :tab
+  <UISummarySection
+    section="filter"
     icon="filter_alt"
-    :expandedContentClass="$style.content"
     heading="Filter"
     :summary="filterSummary"
     summaryEmpty="none set"
@@ -251,7 +247,7 @@ function openHelp() {
         />
       </UIButton>
     </template>
-    <template #expanded>
+    <template #default>
       <div :class="controlsStyle.grid">
         <label v-if="activityStore.liveFields.has('sportType')">
           <span>Sport type</span>
@@ -381,15 +377,10 @@ function openHelp() {
       </div>
       <FilterHelp v-model="showHelp" />
     </template>
-  </UIVerticalTab>
+  </UISummarySection>
 </template>
 
 <style lang="scss" module>
-.content {
-  display: flex;
-  flex-direction: column;
-}
-
 .noPointer {
   pointer-events: none;
 

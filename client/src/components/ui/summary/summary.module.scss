@@ -1,0 +1,118 @@
+.uiSummaryGroup {
+  display: flex;
+  flex-direction: column;
+}
+
+// The one control the collapsed lines sit in
+.lines {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--control-border-radius);
+
+  .uiSummaryGroup:not(.isExpanded) & {
+    cursor: pointer;
+  }
+
+  &:focus-visible {
+    outline: 2px solid AccentColor;
+    outline-offset: 2px;
+  }
+}
+
+.line {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem;
+
+  // A line is an icon tall; the text beside it is shorter
+  min-height: calc(1em + 0.25rem);
+}
+
+.lineIcon {
+  align-self: center;
+  color: var(--color-weak);
+}
+
+.line.active .lineIcon {
+  color: var(--bold-color);
+}
+
+// The rule runs unbroken because each cell fills its line
+.lineText {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-inline-start: 1px solid var(--background-mid);
+  padding-inline-start: 0.5rem;
+}
+
+.summary {
+  font-size: 0.9em;
+  font-style: italic;
+  color: var(--color-mid);
+}
+
+.stub {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  cursor: pointer;
+  font-size: 0.9em;
+  font-weight: 600;
+  color: var(--color-mid);
+
+  &:hover,
+  &:focus-visible {
+    color: var(--color-full);
+  }
+}
+
+.stubIcon {
+  color: var(--color-weak);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  padding-block-end: 0.5rem;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+
+  // Parts each section from the last; the first parts the stub from the form
+  border-top: 1px solid var(--background-mid);
+}
+
+.headerIcon {
+  color: var(--color-weak);
+}
+
+.headerHeading {
+  all: unset;
+  font-weight: bold;
+}
+
+.section.active .headerIcon {
+  color: var(--bold-color);
+}
+
+.headerMeta {
+  margin-inline-start: auto;
+  font-size: 0.75em;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.sectionBody {
+  display: flex;
+  flex-direction: column;
+  padding-block-start: 0.5rem;
+}
