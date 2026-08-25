@@ -66,6 +66,8 @@ const unchangedSinceLoad = useResettingRef(false, 60 * 60 * 1000);
 const expandableGroups = useExpandableGroups();
 
 async function loadButton() {
+  // Asking for results is asking to see them
+  expanded.value = false;
   loading.value = true;
 
   /** Keep existing data unless the form is unchanged since the last click */

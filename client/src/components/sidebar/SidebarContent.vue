@@ -46,8 +46,12 @@ useStickyHeader(
   ),
 );
 
-watch(selectionStore.selected, async () => {
+watch(selectionStore.selected, async (selected) => {
   if (selectionStore.updateSource === 'map' && !selectionStore.multiSelectionMode) {
+    if (selected.size !== 0) {
+      // Picking something on the map is asking to see it, and the controls are in the way
+      formExpanded.value = false;
+    }
     await nextTick();
     emit('scrollToSelected');
   }
