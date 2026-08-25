@@ -23,8 +23,6 @@ import { nextTick, provide, readonly, ref } from 'vue';
 import UIIcon from '../UIIcon.vue';
 import style from './summary.module.scss';
 
-defineProps<{ heading: string }>();
-
 const expanded = defineModel<boolean>('expanded', { default: false });
 
 provide(summaryGroupToken, { expanded: readonly(expanded) });
@@ -57,9 +55,14 @@ function onKeydown(event: KeyboardEvent) {
 <template>
   <div ref="root" :class="[style.uiSummaryGroup, expanded && style.isExpanded]">
     <!-- Kept out of the block below: a click reaching both would collapse and re-expand. -->
-    <button v-show="expanded" type="button" :class="style.stub" @click="expanded = false">
+    <button
+      v-show="expanded"
+      type="button"
+      :class="style.stub"
+      aria-label="Collapse"
+      @click="expanded = false"
+    >
       <UIIcon :class="style.stubIcon" icon="expand_less" aria-hidden="true" inline />
-      <span>{{ heading }}</span>
     </button>
 
     <!--

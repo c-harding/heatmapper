@@ -143,7 +143,7 @@ watch([start, end, () => activityStore.useRoutes], () => {
       @login="continueLogin($event)"
     />
     <LoadingStatus v-else :useRoutes="activityStore.useRoutes" :error="activityStore.error" />
-    <UISummaryGroup v-model:expanded="expanded" heading="Filters &amp; view">
+    <UISummaryGroup v-model:expanded="expanded">
       <SidebarDateFilter v-model:start="start" v-model:end="end" />
       <SidebarFilter />
       <SidebarDisplayOptions />

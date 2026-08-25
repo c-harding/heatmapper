@@ -96,14 +96,10 @@ $icon-gap: 0.5rem;
 
 .stub {
   all: unset;
-  display: flex;
+  @include spine-row;
   align-items: center;
-  gap: 0.5rem;
   min-height: $stub-height;
   cursor: pointer;
-  font-size: 0.9em;
-  font-weight: 600;
-  color: var(--color-mid);
 
   // Held at the top, since it is the way out of the form
   position: sticky;
@@ -111,14 +107,14 @@ $icon-gap: 0.5rem;
   z-index: 3;
   background-color: var(--background-full);
 
-  &:hover,
-  &:focus-visible {
+  &:hover .stubIcon,
+  &:focus-visible .stubIcon {
     color: var(--color-full);
   }
 }
 
 .stubIcon {
-  color: var(--color-weak);
+  color: var(--color-mid);
 }
 
 .section {
