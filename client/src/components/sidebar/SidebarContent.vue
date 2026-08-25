@@ -81,7 +81,10 @@ watch(selectionStore.selected, async (selected) => {
         <UIIcon icon="keyboard_double_arrow_right" :rotation="areAllExpanded ? 90 : 0" />
       </button>
       <div :class="$style.sidebarTotals">
-        <SidebarItemCount :counts="totals" />
+        <SidebarItemCount
+          :class="{ [$style.saidAbove]: !formExpanded && totals.showSelected }"
+          :counts="totals"
+        />
         <SidebarItemStats :item="totals" />
       </div>
     </div>
@@ -136,6 +139,11 @@ watch(selectionStore.selected, async (selected) => {
     position: sticky;
     bottom: 0;
   }
+}
+
+// The block states the same count two lines up while it is closed
+.saidAbove {
+  visibility: hidden;
 }
 
 .sidebarTotals {
