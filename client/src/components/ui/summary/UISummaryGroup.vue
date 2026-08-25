@@ -59,10 +59,11 @@ function onKeydown(event: KeyboardEvent) {
       v-show="expanded"
       type="button"
       :class="style.stub"
-      aria-label="Collapse"
+      aria-expanded="true"
       @click="expanded = false"
     >
       <UIIcon :class="style.stubIcon" icon="expand_less" aria-hidden="true" inline />
+      <span :class="style.headLabel">Controls</span>
     </button>
 
     <!--
@@ -79,6 +80,7 @@ function onKeydown(event: KeyboardEvent) {
     >
       <span v-show="!expanded" :class="style.chevronRow">
         <UIIcon :class="style.chevron" icon="expand_more" aria-hidden="true" inline />
+        <span :class="style.headLabel">Controls</span>
       </span>
       <slot />
     </div>

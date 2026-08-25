@@ -1,5 +1,5 @@
-// The stub's height, and so the offset the headings pin at
-$stub-height: 1.75rem;
+// The head of the block, the same open or closed, and so the offset the headings pin at
+$head-height: 1.75rem;
 
 // The column every row of the block shares, open or closed, so nothing moves sideways between them
 $icon-column: 1em;
@@ -12,10 +12,18 @@ $row-height: calc($icon-column + 0.25rem);
   gap: $icon-gap;
 }
 
+$rule: 1px;
+
 @mixin spine-text {
   min-width: 0;
-  border-inline-start: 1px solid var(--background-mid);
+  border-inline-start: $rule solid var(--background-mid);
   padding-inline-start: 0.5rem;
+}
+
+// The head of the block sits above the rule rather than in it, and still lines up with the labels
+@mixin spine-head-text {
+  min-width: 0;
+  padding-inline-start: calc($rule + 0.5rem);
 }
 
 .uiSummaryGroup {
@@ -39,11 +47,20 @@ $row-height: calc($icon-column + 0.25rem);
   }
 }
 
+.headLabel {
+  @include spine-head-text;
+  font-size: 1.125em;
+  font-weight: bold;
+}
+
 // The block's own control, at the head of the column the section icons sit in
 .chevronRow {
   @include spine-row;
   align-items: center;
-  min-height: $row-height;
+  min-height: $head-height;
+
+  // What the first section's own border does once the block is open
+  border-bottom: $rule solid var(--background-mid);
 }
 
 .chevron {
@@ -91,7 +108,7 @@ $row-height: calc($icon-column + 0.25rem);
   all: unset;
   @include spine-row;
   align-items: center;
-  min-height: $stub-height;
+  min-height: $head-height;
   cursor: pointer;
 
   // Held at the top, since it is the way out of the form
@@ -115,7 +132,7 @@ $row-height: calc($icon-column + 0.25rem);
   flex-direction: column;
 
   // Clears the stub when a section is scrolled to the top
-  scroll-margin-block-start: $stub-height;
+  scroll-margin-block-start: $head-height;
 }
 
 .sectionHeader {
@@ -124,7 +141,7 @@ $row-height: calc($icon-column + 0.25rem);
 
   // Holds under the stub until its own section has gone by
   position: sticky;
-  top: $stub-height;
+  top: $head-height;
   // Above a selected segment and a focused range input, which raise themselves to 1
   z-index: 2;
   background-color: var(--background-full);
