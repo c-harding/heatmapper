@@ -173,10 +173,16 @@ $rule: 1px;
 
 .headerMeta {
   margin-inline-start: auto;
+  align-self: stretch;
   font-size: 0.75em;
   display: flex;
-  align-items: center;
-  gap: 0.25rem;
+}
+
+// Stretched to the heading's row and no further, so the target stays inside it.
+// The extra weight is for ghost, which strips padding and margin at an even match.
+.headerText .headerMeta > button[class] {
+  align-self: stretch;
+  padding-inline: 0.25rem;
 }
 
 .sectionBody {
