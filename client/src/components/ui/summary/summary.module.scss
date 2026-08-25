@@ -1,3 +1,6 @@
+// The stub's height, and so the offset the headings pin at
+$stub-height: 1.75rem;
+
 .uiSummaryGroup {
   display: flex;
   flex-direction: column;
@@ -84,11 +87,17 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 1.75rem;
+  min-height: $stub-height;
   cursor: pointer;
   font-size: 0.9em;
   font-weight: 600;
   color: var(--color-mid);
+
+  // Held at the top, since it is the way out of the form
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background-color: var(--background-full);
 
   &:hover,
   &:focus-visible {
@@ -104,6 +113,9 @@
   display: flex;
   flex-direction: column;
   padding-block-end: 0.5rem;
+
+  // Clears the stub when a section is scrolled to the top
+  scroll-margin-block-start: $stub-height;
 }
 
 .sectionHeader {
@@ -111,6 +123,13 @@
   align-items: center;
   gap: 0.5rem;
   min-height: 1.75rem;
+
+  // Holds under the stub until its own section has gone by
+  position: sticky;
+  top: $stub-height;
+  // Above a selected segment and a focused range input, which raise themselves to 1
+  z-index: 2;
+  background-color: var(--background-full);
 
   // Parts each section from the last; the first parts the stub from the form
   border-top: 1px solid var(--background-mid);
