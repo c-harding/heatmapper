@@ -203,7 +203,7 @@ export default class RawStravaApi {
     await updateFile<Partial<UserCache>>(userCacheFile(athlete), undefined, (user) => {
       user.sessions = user.sessions?.filter((value) => value !== this.token) ?? [];
       // null => delete the file
-      return user.sessions.length > 0 ? user : null;
+      return user.sessions.length > 0 || user.calendarSession ? user : null;
     });
   }
 
@@ -345,6 +345,7 @@ export default class RawStravaApi {
       const atheleteId = athlete || (await this.loadCache()).stravaAthlete;
       const user = await deleteFile<UserCache>(userCacheFile(atheleteId), true);
       const sessions = new Set(user?.sessions).add(this.token);
+      if (user?.calendarSession) sessions.add(user.calendarSession);
 
       // Delete all sessions belonging to this user, including the current session
       await Promise.all(Array.from(sessions, (session) => deleteFile(sessionCacheFile(session))));
