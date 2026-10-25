@@ -40,7 +40,7 @@ test('routes link to Strava by their exact IDs', async ({ page }) => {
 
 test("the athlete's profile links to Strava by their exact ID", async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'User' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
   await logIn(page);
 
   const { id_str } = await mockAthlete();

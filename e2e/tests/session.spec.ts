@@ -147,7 +147,7 @@ test('signing in again as another athlete moves the session to them', async ({ p
 
   // The same session, now theirs, and no longer the first athlete's
   expect(await loginCookie(context)).toEqual(cookie);
-  await page.getByRole('button', { name: 'User' }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByRole('link', { name: 'Other Athlete' })).toBeVisible();
   const first = await readFile(join(SESSIONS_DIR, `user-${firstAthlete}.json`), 'utf-8').catch(
     () => '{}',
