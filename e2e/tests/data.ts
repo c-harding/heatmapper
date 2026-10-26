@@ -51,10 +51,10 @@ export async function contextWithAllFilters(browser: Browser, options?: BrowserC
 }
 
 /**
- * A token for the mock's API with every scope, got the way the app gets one, minus the browser, for
+ * Tokens for the mock's API with every scope, got the way the app gets them, minus the browser, for
  * the mock's athlete numbered `athlete`
  */
-async function token(athlete = 1): Promise<string> {
+export async function mockTokens(athlete = 1): Promise<{ access: string; refresh: string }> {
   const form = new URLSearchParams({
     redirect_uri: `${CLIENT_URL}/api/token`,
     state: 'e2e',
@@ -74,8 +74,11 @@ async function token(athlete = 1): Promise<string> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ grant_type: 'authorization_code', code }),
   });
-  return ((await response.json()) as { access_token: string }).access_token;
+  const tokens = (await response.json()) as { access_token: string; refresh_token: string };
+  return { access: tokens.access_token, refresh: tokens.refresh_token };
 }
+
+const token = async (athlete = 1) => (await mockTokens(athlete)).access;
 
 /**
  * One request to the mock's API, as the backend would make it, as the mock's first athlete unless
