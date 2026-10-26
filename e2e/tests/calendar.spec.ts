@@ -5,11 +5,9 @@ import { editSession, failMock, logIn, loginPrompt, readSession } from './helper
 import { expect, test } from './test';
 
 const settingsButton = (page: Page) => page.getByRole('button', { name: 'Settings' });
-/** A dialog by its heading, which doesn't name it */
+/** A dialog by its own heading, which doesn't name it, and not one it holds */
 const dialog = (page: Page, heading: string) =>
-  page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
+  page.locator('dialog').filter({ has: page.locator(':scope > h2', { hasText: heading }) });
 const settings = (page: Page) => dialog(page, 'Settings');
 const reconnect = (page: Page) => dialog(page, 'Reconnect to Strava');
 const createButton = (page: Page) =>
@@ -108,4 +106,46 @@ test('should create nothing when the reconnection is dismissed', async ({ page, 
 
   await settingsButton(page).click();
   await expect(createButton(page)).toBeVisible();
+});
+
+const confirmation = (page: Page) => dialog(page, 'Delete this calendar link?');
+
+test.describe('with a link', () => {
+  test.beforeEach(async ({ page }) => {
+    await createButton(page).click();
+    await expect(settings(page).getByRole('button', { name: 'Delete link' })).toBeVisible();
+    await settings(page).getByRole('button', { name: 'Delete link' }).click();
+    await expect(confirmation(page)).toContainText(
+      'Calendars subscribed to it will stop updating.',
+    );
+  });
+
+  test('should offer a new link after deleting', async ({ page }) => {
+    await confirmation(page).getByRole('button', { name: 'Delete link' }).click();
+    await expect(confirmation(page)).toBeHidden();
+    await expect(createButton(page)).toBeVisible();
+  });
+
+  test('should keep the link when deleting is cancelled', async ({ page }) => {
+    await confirmation(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirmation(page)).toBeHidden();
+    await expect(
+      settings(page).getByRole('button', { name: 'Subscribe in a calendar app' }),
+    ).toBeVisible();
+  });
+
+  test('should show an error and keep the link when deleting fails', async ({ page }) => {
+    await page.route('/api/calendar', (route) =>
+      route.request().method() === 'DELETE' ? route.fulfill({ status: 500 }) : route.fallback(),
+    );
+    await confirmation(page).getByRole('button', { name: 'Delete link' }).click();
+    await expect(page.getByRole('alert')).toMatchAriaSnapshot(
+      '- alert: Cannot delete the link, please try again later',
+    );
+    await expect(confirmation(page)).toBeVisible();
+
+    await page.unroute('/api/calendar');
+    await confirmation(page).getByRole('button', { name: 'Delete link' }).click();
+    await expect(createButton(page)).toBeVisible();
+  });
 });
