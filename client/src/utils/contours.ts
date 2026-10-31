@@ -4,27 +4,36 @@ import mlcontour from 'maplibre-contour';
 /** The tiles a style names to draw contours, as `contours://{z}/{x}/{y}` */
 const SCHEME = 'contours://';
 
-const demSource = new mlcontour.DemSource({
-  url: 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp',
-  encoding: 'terrarium',
-  maxzoom: 12,
-  worker: true,
-});
-
-// Mapbox Terrain's intervals, with level 0–3 marking the lines its index calls 1, 2, 5 and 10
-const contourUrl = demSource.contourProtocolUrl({
-  thresholds: {
-    11: [100, 200, 500, 1000],
-    12: [50, 100, 250, 500],
-    13: [20, 40, 100, 200],
-    14: [10, 20, 50, 100],
-  },
-  contourLayer: 'contour',
-  elevationKey: 'ele',
-  levelKey: 'level',
-  overzoom: 2,
-  buffer: 1,
-});
+/** Made for the first contour tile, as it starts a worker that styles without contours never need */
+const getContourGenerator = (() => {
+  let generator: { demSource: InstanceType<typeof mlcontour.DemSource>; url: string } | undefined;
+  return () => {
+    if (generator) return generator;
+    const demSource = new mlcontour.DemSource({
+      url: 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp',
+      encoding: 'terrarium',
+      maxzoom: 12,
+      worker: true,
+      // A screen's worth and its surroundings, at about 1 MiB for each decoded tile
+      cacheSize: 30,
+    });
+    // Mapbox Terrain's intervals, with level 0–3 marking the lines its index calls 1, 2, 5 and 10
+    const url = demSource.contourProtocolUrl({
+      thresholds: {
+        11: [100, 200, 500, 1000],
+        12: [50, 100, 250, 500],
+        13: [20, 40, 100, 200],
+        14: [10, 20, 50, 100],
+      },
+      contourLayer: 'contour',
+      elevationKey: 'ele',
+      levelKey: 'level',
+      overzoom: 2,
+      buffer: 1,
+    });
+    return (generator = { demSource, url });
+  };
+})();
 
 /** The parts of mapbox-gl's tile and vector source that are used here, which it does not export */
 interface Tile {
@@ -56,8 +65,9 @@ class ContourVectorSource extends VectorTileSource {
   }
 
   loadTile(tile: Tile, callback: Callback) {
+    const { demSource, url: pattern } = getContourGenerator();
     const { z, x, y } = tile.tileID.canonical;
-    const url = contourUrl.replace('{z}', `${z}`).replace('{x}', `${x}`).replace('{y}', `${y}`);
+    const url = pattern.replace('{z}', `${z}`).replace('{x}', `${x}`).replace('{y}', `${y}`);
     const controller = new AbortController();
     tile.request = { cancel: () => controller.abort() };
 
