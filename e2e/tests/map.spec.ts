@@ -6,6 +6,14 @@ import { expect, newContext, test } from './test';
 /** The corner holding the map's own controls, at the end of a left-to-right page */
 const controls = (page: Page) => page.locator('.mapboxgl-ctrl-top-right');
 
+/** The map the page keeps on window, as far as the tests here use it */
+interface CachedMap {
+  jumpTo(options: { center: [number, number]; zoom: number }): void;
+  once(type: 'idle', listener: () => void): void;
+  querySourceFeatures(source: string, options: { sourceLayer: string }): unknown[];
+  queryRenderedFeatures(options: { layers: string[] }): unknown[];
+}
+
 // One page, so that every test here shares a single load of the map
 test.describe('map', () => {
   test.describe.configure({ mode: 'serial' });
@@ -15,6 +23,8 @@ test.describe('map', () => {
 
   test.beforeAll(async ({ browser }) => {
     context = await newContext(browser, CONTEXT_OPTIONS, { map: true });
+    // A style with generated contours, whatever MAPBOX_STYLE is
+    await context.addInitScript(() => localStorage.setItem('mapbox-style-name', 'NATURAL_LIGHT'));
     page = await context.newPage();
     await page.goto('/');
   });
@@ -50,5 +60,20 @@ test.describe('map', () => {
 
     await page.getByRole('button', { name: 'Menu', exact: true }).click({ force: true });
     await expect(controls(page)).toHaveCSS('opacity', '0');
+  });
+
+  // Through mapbox-gl internals, which an upgrade can change without warning
+  test('contours are generated, and labelled', async () => {
+    const contours = await page.evaluate(async () => {
+      const map = (window as unknown as { cachedMapElement: CachedMap }).cachedMapElement;
+      map.jumpTo({ center: [11.53, 47.375], zoom: 13.6 });
+      await new Promise<void>((resolve) => map.once('idle', resolve));
+      return {
+        lines: map.querySourceFeatures('contours', { sourceLayer: 'contour' }).length,
+        labels: map.queryRenderedFeatures({ layers: ['contour-label'] }).length,
+      };
+    });
+    expect(contours.lines).toBeGreaterThan(0);
+    expect(contours.labels).toBeGreaterThan(0);
   });
 });

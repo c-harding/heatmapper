@@ -51,7 +51,12 @@ defineExpose({ zoomToSelection });
 
 const selectionStore = useSelectionStore();
 
-const { default: mapboxgl } = await import('mapbox-gl');
+const [{ default: mapboxgl }, { addContourSource }] = await Promise.all([
+  import('mapbox-gl'),
+  import('@/utils/contours'),
+]);
+
+addContourSource();
 
 if (mapboxgl.getRTLTextPluginStatus() === 'unavailable') {
   mapboxgl.setRTLTextPlugin(

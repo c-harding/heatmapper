@@ -33,6 +33,12 @@
       "tileSize": 512,
       "encoding": "terrarium",
       "attribution": "<a href=\"https://mapterhorn.com/attribution\">© Mapterhorn</a>"
+    },
+    "contours": {
+      "type": "vector",
+      "tiles": ["contours://{z}/{x}/{y}"],
+      "maxzoom": 15,
+      "attribution": "<a href=\"https://mapterhorn.com/attribution\">© Mapterhorn</a>"
     }
   },
   "layers": {
@@ -51,6 +57,36 @@
         "fill-opacity": null,
         "fill-antialias": null,
         "hillshade-exaggeration": 0.175
+      }
+    },
+    "contour-line": {
+      "source": "contours",
+      "filter": [">=", ["get", "ele"], 10],
+      "paint": {
+        "line-opacity": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          12,
+          ["match", ["get", "level"], [0, 1], 0.4, 0.6],
+          15,
+          ["match", ["get", "level"], [0, 1], 0.3, 0.4]
+        ],
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          12,
+          ["match", ["get", "level"], [0, 1], 0.4, 0.6],
+          15,
+          ["match", ["get", "level"], [0, 1], 0.6, 1]
+        ]
+      }
+    },
+    "contour-label": {
+      "source": "contours",
+      "paint": {
+        "text-opacity": null
       }
     }
   }

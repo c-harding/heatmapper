@@ -297,6 +297,14 @@
                     "VN": "Vietnam"
                 }
             }
+        },
+        "contours": {
+            "type": "vector",
+            "tiles": [
+                "contours://{z}/{x}/{y}"
+            ],
+            "maxzoom": 15,
+            "attribution": "<a href=\"https://mapterhorn.com/attribution\">© Mapterhorn</a>"
         }
     },
     "sprite": "mapbox://sprites/charding/ckbfof39h4b2t1ildduhwlm15/dsgpj2ewtzkw2sflxzn2nxc0s",
@@ -1424,26 +1432,15 @@
                 "line-join": "round"
             },
             "filter": [
-                "all",
+                ">=",
                 [
-                    "!=",
-                    [
-                        "get",
-                        "index"
-                    ],
-                    -1
+                    "get",
+                    "ele"
                 ],
-                [
-                    ">=",
-                    [
-                        "get",
-                        "ele"
-                    ],
-                    10
-                ]
+                10
             ],
             "type": "line",
-            "source": "composite",
+            "source": "contours",
             "id": "contour-line",
             "paint": {
                 "line-opacity": [
@@ -1459,11 +1456,11 @@
                         "match",
                         [
                             "get",
-                            "index"
+                            "level"
                         ],
                         [
-                            1,
-                            2
+                            0,
+                            1
                         ],
                         0.15,
                         0.25
@@ -1473,11 +1470,11 @@
                         "match",
                         [
                             "get",
-                            "index"
+                            "level"
                         ],
                         [
-                            1,
-                            2
+                            0,
+                            1
                         ],
                         0.3,
                         0.5
@@ -1510,11 +1507,11 @@
                         "match",
                         [
                             "get",
-                            "index"
+                            "level"
                         ],
                         [
-                            1,
-                            2
+                            0,
+                            1
                         ],
                         0.5,
                         0.6
@@ -1524,11 +1521,11 @@
                         "match",
                         [
                             "get",
-                            "index"
+                            "level"
                         ],
                         [
-                            1,
-                            2
+                            0,
+                            1
                         ],
                         0.8,
                         1.2
@@ -3789,7 +3786,7 @@
         {
             "id": "contour-label",
             "type": "symbol",
-            "source": "composite",
+            "source": "contours",
             "source-layer": "contour",
             "minzoom": 11,
             "layout": {
@@ -3844,34 +3841,7 @@
                     20,
                     2
                 ],
-                "text-halo-color": "#f0f0f5",
-                "text-opacity": [
-                    "case",
-                    [
-                        "any",
-                        [
-                            "!=",
-                            [
-                                "get",
-                                "index"
-                            ],
-                            [
-                                "-",
-                                1
-                            ]
-                        ],
-                        [
-                            "!=",
-                            [
-                                "get",
-                                "ele"
-                            ],
-                            0
-                        ]
-                    ],
-                    1,
-                    0
-                ]
+                "text-halo-color": "#f0f0f5"
             }
         },
         {

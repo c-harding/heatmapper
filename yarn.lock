@@ -1283,6 +1283,7 @@ __metadata:
     globals: "npm:^17.3.0"
     localforage: "npm:^1.10.0"
     mapbox-gl: "npm:~3.18.1"
+    maplibre-contour: "npm:^0.1.1"
     material-icons: "npm:^1.13.14"
     pinia: "npm:^3.0.4"
     prettier: "npm:^3.8.1"
@@ -5701,6 +5702,13 @@ __metadata:
     supercluster: "npm:^8.0.1"
     tinyqueue: "npm:^3.0.0"
   checksum: 10c0/c35b1c55b290cab84ff08afd634bed2c7a4b4757fff9e08402a9eddff65dc07b936d32670ca4813677d93ef4253fa17b64024523532fbf247e846585c6c75106
+  languageName: node
+  linkType: hard
+
+"maplibre-contour@npm:^0.1.1":
+  version: 0.1.1
+  resolution: "maplibre-contour@npm:0.1.1"
+  checksum: 10c0/4c47e47018be958681a2c8d65cd1c2642998f0e60ddd943cb1b8667f72e35cab6a31a1cb67ff4efe9dd30f69cdc8cc7e87e41ec16b5e659bf9be7285ba331f57
   languageName: node
   linkType: hard
 
