@@ -88,6 +88,9 @@
     },
     "contour-label": {
       "source": "contours",
+      "layout": {
+        "text-keep-upright": false
+      },
       "paint": {
         "text-opacity": null
       }

@@ -3811,7 +3811,8 @@
                     "DIN Pro Medium",
                     "Arial Unicode MS Regular"
                 ],
-                "text-padding": 20
+                "text-padding": 20,
+                "text-keep-upright": false
             },
             "paint": {
                 "text-color": [
