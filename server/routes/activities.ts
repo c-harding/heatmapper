@@ -35,7 +35,7 @@ function allDefined(...dependencies: unknown[]): true | undefined {
 }
 
 function convertActivitySummary({
-  id,
+  id_str: id,
   name,
   start_date: startDate,
   start_date_local: localStartDate,
@@ -56,7 +56,7 @@ function convertActivitySummary({
   const localDate = +new Date(localStartDate);
   return {
     route: false,
-    id: String(id),
+    id,
     name,
     date,
     localDate,

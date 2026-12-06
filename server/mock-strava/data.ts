@@ -136,6 +136,7 @@ function activityOn(day: number): SummaryActivity {
   const isoStart = new Date(start).toISOString().replace(/\.\d+Z$/, 'Z');
   return {
     id,
+    id_str: String(id),
     external_id: `mock-${id}`,
     upload_id: id,
     upload_id_str: String(id),

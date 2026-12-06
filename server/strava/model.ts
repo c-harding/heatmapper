@@ -3,7 +3,8 @@ import { type SportType } from '@strava-heatmapper/shared/interfaces';
 export type LatLng = [number, number];
 
 export interface SummaryActivity {
-  /** The unique identifier of the activity */ id: number;
+  /** The unique identifier of the activity @deprecated */ id: number;
+  /** The unique identifier of the activity in string format */ id_str: string;
   /** The identifier provided at upload time */ external_id: string;
   /** The identifier of the upload that resulted in this activity */ upload_id: number;
   /** An instance of MetaAthlete. */ athlete: { id: number };
