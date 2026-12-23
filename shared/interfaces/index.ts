@@ -2,6 +2,8 @@ export type { default as Activity, ActivityStats, ActivityMap } from './Activity
 export type { default as Gear } from './Gear';
 export {
   type CalendarProblem,
+  type CalendarRange,
+  calendarRanges,
   type CalendarStatus,
   type CalendarUrls,
   type default as UserInfo,

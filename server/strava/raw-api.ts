@@ -5,7 +5,12 @@ import {
   STRAVA_CLIENT_ID as stravaClientId,
   STRAVA_CLIENT_SECRET as stravaClientSecret,
 } from '@strava-heatmapper/shared/config/dotenv';
-import { type CalendarProblem, type CalendarStatus, type UserCache } from '@strava-heatmapper/shared/interfaces';
+import {
+  type CalendarProblem,
+  type CalendarRange,
+  type CalendarStatus,
+  type UserCache,
+} from '@strava-heatmapper/shared/interfaces';
 import { readFile } from 'fs/promises';
 import fetch, { AbortError, type Response } from 'node-fetch';
 import { join } from 'path';
@@ -58,6 +63,17 @@ interface Cache {
   calendarProblem?: CalendarProblem;
   /** For a calendar: whether its owner wants private activities in it, unless false */
   calendarIncludePrivate?: boolean;
+  /** For a calendar: how far back its activities go, if not the default */
+  calendarRange?: CalendarRange;
+}
+
+/** How far back a calendar's activities go, unless its owner chooses otherwise */
+const DEFAULT_CALENDAR_RANGE: CalendarRange = '12-months';
+
+/** A calendar's options, as its owner may change them */
+export interface CalendarOptions {
+  includePrivate: boolean;
+  range: CalendarRange;
 }
 
 /** Whether a login's scopes let it see activities */
@@ -243,6 +259,7 @@ export default class RawStravaApi {
       ...cache,
       calendarLastChecked: old.calendarLastChecked,
       calendarIncludePrivate: old.calendarIncludePrivate,
+      calendarRange: old.calendarRange,
     }));
     let claimed = false;
     await updateFile<Partial<UserCache>>(userCacheFile(athlete.id_str), undefined, (user) => {
@@ -520,7 +537,7 @@ export default class RawStravaApi {
     try {
       cache = JSON.parse(await readFile(sessionCacheFile(calendarSession), 'utf-8'));
     } catch {
-      return { problem: 'stopped', privateAllowed: false, includePrivate: true };
+      return { problem: 'stopped', privateAllowed: false, includePrivate: true, range: DEFAULT_CALENDAR_RANGE };
     }
     const problem =
       cache.calendarProblem ??
@@ -535,23 +552,29 @@ export default class RawStravaApi {
       // Sessions from before scopes were kept are taken to allow what they asked for
       privateAllowed: !cache.stravaScope || cache.stravaScope.includes('activity:read_all'),
       includePrivate: cache.calendarIncludePrivate !== false,
+      range: cache.calendarRange ?? DEFAULT_CALENDAR_RANGE,
     };
   }
 
-  /** What a calendar's feed needs to know before asking Strava: why Strava last refused it, and whether it wants private activities */
-  async calendarOptions(): Promise<{ problem?: CalendarProblem; includePrivate: boolean }> {
+  /** What a calendar's feed needs to know before asking Strava: why Strava last refused it, and its options */
+  async calendarOptions(): Promise<CalendarOptions & { problem?: CalendarProblem }> {
     const cache = await this.loadCache();
-    return { problem: cache.calendarProblem, includePrivate: cache.calendarIncludePrivate !== false };
+    return {
+      problem: cache.calendarProblem,
+      includePrivate: cache.calendarIncludePrivate !== false,
+      range: cache.calendarRange ?? DEFAULT_CALENDAR_RANGE,
+    };
   }
 
-  /** Sets whether this browser session's athlete wants private activities in their calendar */
-  async setCalendarIncludePrivate(includePrivate: boolean): Promise<void> {
+  /** Changes some of the options of this browser session's athlete's calendar */
+  async setCalendarOptions(options: Partial<CalendarOptions>): Promise<void> {
     if (this.sessionType !== SessionType.DEFAULT) throw new InvalidLogin('Only a browser can change a calendar');
     const calendar = await this.getCalendar();
     if (!calendar) throw new NoCalendar('There is no calendar');
     const updated = await updateFile<Cache>(sessionCacheFile(calendar), undefined, (cache) => ({
       ...cache,
-      calendarIncludePrivate: includePrivate,
+      ...(options.includePrivate !== undefined && { calendarIncludePrivate: options.includePrivate }),
+      ...(options.range !== undefined && { calendarRange: options.range }),
     }));
     if (!updated) throw new NoCalendar('The calendar has no session');
   }

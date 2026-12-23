@@ -1,4 +1,5 @@
 import {
+  type CalendarRange,
   LOGIN_FAILURE_SHOWN,
   type LoginFailedMessage,
   type LoginFailure,
@@ -68,14 +69,17 @@ export const useCalendarStore = defineStore('calendar', () => {
     });
   }
 
-  /** Sets whether the calendar includes private activities */
-  async function setIncludePrivate(includePrivate: boolean): Promise<void> {
+  /** Changes some of the calendar's options */
+  async function setOptions(options: {
+    includePrivate?: boolean;
+    range?: CalendarRange;
+  }): Promise<void> {
     let response: Response;
     try {
       response = await fetch('/api/calendar', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ includePrivate }),
+        body: JSON.stringify(options),
       });
     } catch (cause) {
       throw new TooltipError('Cannot reach Heatmapper, please check your connection', {
@@ -109,7 +113,7 @@ export const useCalendarStore = defineStore('calendar', () => {
 
   return {
     connect,
-    setIncludePrivate,
+    setOptions,
     deleteCalendar,
   };
 });
