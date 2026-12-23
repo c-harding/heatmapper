@@ -20,6 +20,10 @@ export interface CalendarStatus {
   problem?: CalendarProblem;
   /** When a calendar app last fetched it, as an ISO time */
   lastChecked?: string;
+  /** Whether its login lets Strava send private activities */
+  privateAllowed: boolean;
+  /** Whether its owner wants private activities in it, which only matters if they are allowed */
+  includePrivate: boolean;
 }
 
 export default interface UserInfo extends BaseUser {

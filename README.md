@@ -26,7 +26,7 @@ The server streams them over a WebSocket as Strava returns each page, so the map
 You can subscribe to your Strava activities as a calendar.
 Create a link in Settings and enter it into your calendar app, and you will see all your past activities at the date and time that they happened, with new ones appearing when the app next checks, which for some apps is only once a day.
 Each event has the activity's name and sport, start location, times, distance, elevation, pace or speed and heart rate, and a link to it on Strava.
-Private activities are included too if you allow it when connecting to Strava, so keep the link to yourself.
+Private activities are included too if you allow it when connecting to Strava, so keep the link to yourself, or leave them out in Settings.
 
 The link is an `.ics` address with a secret token, served at `/calendar/<token>.ics`.
 It has its own Strava login, which only asks for activities, so it keeps working after the browser signs out.

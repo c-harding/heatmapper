@@ -56,6 +56,8 @@ interface Cache {
   calendarLastChecked?: string;
   /** For a calendar: why Strava last refused it, until it logs in again */
   calendarProblem?: CalendarProblem;
+  /** For a calendar: whether its owner wants private activities in it, unless false */
+  calendarIncludePrivate?: boolean;
 }
 
 /** Whether a login's scopes let it see activities */
@@ -240,6 +242,7 @@ export default class RawStravaApi {
     await updateFile<Cache>(sessionCacheFile(this.token), cache, (old) => ({
       ...cache,
       calendarLastChecked: old.calendarLastChecked,
+      calendarIncludePrivate: old.calendarIncludePrivate,
     }));
     let claimed = false;
     await updateFile<Partial<UserCache>>(userCacheFile(athlete.id_str), undefined, (user) => {
@@ -331,7 +334,8 @@ export default class RawStravaApi {
     return data;
   }
 
-  async getAccessTokenFromBrowser(): Promise<void> {
+  /** Asks the browser to log in with Strava, on its consent page even if Strava would skip it when `consent` is set */
+  async getAccessTokenFromBrowser(consent = false): Promise<void> {
     if (!this.loginCallback) throw new CannotLogin('requestLogin is null');
     const athleteInfoPromise = addCallback(this.token, { signal: this.abortSignal }, (oauthResponse) => {
       return this.getStravaToken(oauthResponse.scope, oauthResponse.code);
@@ -346,7 +350,7 @@ export default class RawStravaApi {
     ].join(',');
     const continueAfterLogin = await this.loginCallback(
       this.token,
-      `${STRAVA_BROWSER_BASE_URL}/oauth/authorize?client_id=${stravaClientId}&response_type=code&redirect_uri=${redirectUrl}&state=${this.token}&approval_prompt=auto&scope=${scope}`,
+      `${STRAVA_BROWSER_BASE_URL}/oauth/authorize?client_id=${stravaClientId}&response_type=code&redirect_uri=${redirectUrl}&state=${this.token}&approval_prompt=${consent ? 'force' : 'auto'}&scope=${scope}`,
     );
 
     try {
@@ -359,7 +363,7 @@ export default class RawStravaApi {
       // A closed request cannot log in, and retrying would only wait on it again
       if (this.abortSignal?.aborted) throw e;
       if (continueAfterLogin) {
-        await this.getAccessTokenFromBrowser();
+        await this.getAccessTokenFromBrowser(consent);
       }
     }
   }
@@ -485,13 +489,13 @@ export default class RawStravaApi {
    * Gives this browser session's athlete a calendar session, or returns the one they have. A new
    * one logs in to Strava on its own, through this request, so that it never shares this session's
    * tokens: this asks for that login and, as a login does, never returns. One that has stopped
-   * working logs in again in the same way, keeping its address.
+   * working, or whose owner asks to, logs in again in the same way, keeping its address.
    */
-  async createCalendar(): Promise<string> {
+  async createCalendar(again = false): Promise<string> {
     if (this.sessionType !== SessionType.DEFAULT) throw new InvalidLogin('Only a browser can create a calendar');
     const { stravaAthlete } = await this.loadCache();
     const existing = await this.getCalendar();
-    if (existing && !(await RawStravaApi.calendarStatus(existing)).problem) return existing;
+    if (existing && !again && !(await RawStravaApi.calendarStatus(existing)).problem) return existing;
 
     const calendar = new RawStravaApi(
       this.domain,
@@ -501,7 +505,8 @@ export default class RawStravaApi {
       SessionType.CALENDAR,
       stravaAthlete,
     );
-    await calendar.getAccessTokenFromBrowser();
+    // Asked for again, Strava shows its consent page even to an app it knows, so that more can be allowed
+    await calendar.getAccessTokenFromBrowser(again);
     // Reached only once the login has failed, after its request was answered
     throw new CannotLogin('The calendar could not log in');
   }
@@ -515,7 +520,7 @@ export default class RawStravaApi {
     try {
       cache = JSON.parse(await readFile(sessionCacheFile(calendarSession), 'utf-8'));
     } catch {
-      return { problem: 'stopped' };
+      return { problem: 'stopped', privateAllowed: false, includePrivate: true };
     }
     const problem =
       cache.calendarProblem ??
@@ -524,12 +529,31 @@ export default class RawStravaApi {
         : cache.stravaScope && !allowsActivities(cache.stravaScope)
           ? 'not-allowed'
           : undefined);
-    return { problem, lastChecked: cache.calendarLastChecked };
+    return {
+      problem,
+      lastChecked: cache.calendarLastChecked,
+      // Sessions from before scopes were kept are taken to allow what they asked for
+      privateAllowed: !cache.stravaScope || cache.stravaScope.includes('activity:read_all'),
+      includePrivate: cache.calendarIncludePrivate !== false,
+    };
   }
 
-  /** Why Strava refused this calendar, when it last did, until it logs in again */
-  async recordedCalendarProblem(): Promise<CalendarProblem | undefined> {
-    return (await this.loadCache()).calendarProblem;
+  /** What a calendar's feed needs to know before asking Strava: why Strava last refused it, and whether it wants private activities */
+  async calendarOptions(): Promise<{ problem?: CalendarProblem; includePrivate: boolean }> {
+    const cache = await this.loadCache();
+    return { problem: cache.calendarProblem, includePrivate: cache.calendarIncludePrivate !== false };
+  }
+
+  /** Sets whether this browser session's athlete wants private activities in their calendar */
+  async setCalendarIncludePrivate(includePrivate: boolean): Promise<void> {
+    if (this.sessionType !== SessionType.DEFAULT) throw new InvalidLogin('Only a browser can change a calendar');
+    const calendar = await this.getCalendar();
+    if (!calendar) throw new NoCalendar('There is no calendar');
+    const updated = await updateFile<Cache>(sessionCacheFile(calendar), undefined, (cache) => ({
+      ...cache,
+      calendarIncludePrivate: includePrivate,
+    }));
+    if (!updated) throw new NoCalendar('The calendar has no session');
   }
 
   /**
@@ -564,4 +588,9 @@ function calendarProblemOf(e: unknown): CalendarProblem | undefined {
   if (isRefusedRefresh(e)) return 'stopped';
   if (!(e instanceof StravaError) || (e.status !== 401 && e.status !== 403)) return undefined;
   return e.errors.some((error) => error.field === 'activity:read_permission') ? 'not-allowed' : 'stopped';
+}
+
+/** A request about a calendar that the athlete does not have */
+export class NoCalendar extends Error {
+  name = 'NoCalendar';
 }

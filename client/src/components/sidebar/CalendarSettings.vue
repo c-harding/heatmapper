@@ -3,6 +3,7 @@ import { type UserInfo } from '@strava-heatmapper/shared/interfaces';
 import { computed, ref } from 'vue';
 
 import { useCalendarStore } from '@/stores/CalendarStore';
+import { useUserStore } from '@/stores/UserStore';
 import { timeAgo } from '@/utils/relativeTime';
 import { useResettingRef } from '@/utils/resetting-ref';
 
@@ -20,6 +21,10 @@ const { user } = defineProps<{
 }>();
 
 const problem = computed(() => user.calendarStatus?.problem);
+/** Whether private activities are in the feed: wanted, and allowed by Strava */
+const includesPrivate = computed(
+  () => !!user.calendarStatus?.privateAllowed && !!user.calendarStatus.includePrivate,
+);
 const lastChecked = computed(() => user.calendarStatus?.lastChecked);
 
 /** Hands the address to the system's calendar app */
@@ -46,6 +51,54 @@ async function connect() {
   } catch (error) {
     if (!(error instanceof TooltipError)) throw error;
     showConnectError(error.message, error.timeout);
+  }
+}
+
+const userStore = useUserStore();
+
+const {
+  targetRef: privateCheckbox,
+  errorMessage: privateError,
+  dismissLast: dismissPrivateError,
+  showError: showPrivateError,
+} = useErrorTooltip();
+
+/** Saves the choice of private activities, once Strava allows them */
+async function togglePrivate(event: Event) {
+  const checkbox = event.target as HTMLInputElement;
+  try {
+    await calendarStore.setIncludePrivate(checkbox.checked);
+  } catch (error) {
+    if (!(error instanceof TooltipError)) throw error;
+    showPrivateError(error.message, error.timeout);
+  } finally {
+    // Shows what was saved, whatever the change asked for
+    checkbox.checked = includesPrivate.value;
+  }
+}
+
+const {
+  targetRef: allowPrivateLink,
+  errorMessage: allowPrivateError,
+  dismissLast: dismissAllowPrivateError,
+  showError: showAllowPrivateError,
+} = useErrorTooltip();
+
+/**
+ * Logs the calendar in again, at the same address, so that Strava can allow private activities,
+ * and then includes them. Async only after opening that window, which must happen in the click.
+ */
+async function allowPrivate() {
+  try {
+    if (!(await calendarStore.connect({ again: true }))) return;
+    // Read from the store, as the prop may not have caught up yet
+    if (!userStore.user?.calendarStatus?.privateAllowed) {
+      throw new TooltipError('Strava did not allow private activities', { timeout: 0 });
+    }
+    await calendarStore.setIncludePrivate(true);
+  } catch (error) {
+    if (!(error instanceof TooltipError)) throw error;
+    showAllowPrivateError(error.message, error.timeout);
   }
 }
 
@@ -123,6 +176,29 @@ async function copy(url: string) {
         </UIMultiText>
       </UIButton>
     </div>
+    <div v-if="!problem" :class="[$style.optionLine, $style.checkOption]">
+      <label :class="!user.calendarStatus?.privateAllowed && $style.disabled">
+        <input
+          ref="privateCheckbox"
+          type="checkbox"
+          :checked="includesPrivate"
+          :disabled="!user.calendarStatus?.privateAllowed"
+          @change="togglePrivate"
+        />
+        <span>Include private activities</span>
+        <ErrorTooltip :errorMessage="privateError" @dismiss="dismissPrivateError" />
+      </label>
+      <div v-if="user.calendarStatus?.privateAllowed" :class="$style.hint">
+        Anyone with the link can see them.
+      </div>
+      <div v-else :class="$style.hint">
+        The calendar isn't authorised to view your private activities.
+        <button ref="allowPrivateLink" type="button" :class="$style.link" @click="allowPrivate">
+          Authorise on Strava
+          <ErrorTooltip :errorMessage="allowPrivateError" @dismiss="dismissAllowPrivateError" />
+        </button>
+      </div>
+    </div>
     <div :class="$style.deleteLine">
       <div>Deleting the link stops every calendar subscribed to it.</div>
       <UIButton danger @click="confirmDelete(true)">Delete link</UIButton>
@@ -190,6 +266,52 @@ async function copy(url: string) {
   > button {
     margin-inline-start: auto;
   }
+}
+
+.optionLine {
+  margin-block: 1rem;
+}
+
+// The checkbox in its own column, so the hint lines up with the label's text
+.checkOption {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 0.5em;
+
+  > label {
+    display: contents;
+
+    &.disabled {
+      color: var(--color-weak);
+    }
+  }
+
+  > label > input {
+    margin: 0;
+  }
+
+  > .hint {
+    grid-column: 2;
+  }
+}
+
+// A button that reads as a link, in the middle of a sentence
+.link {
+  all: unset;
+  color: var(--link-color);
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid AccentColor;
+    outline-offset: 2px;
+  }
+}
+
+.hint {
+  margin-block-start: 0.25rem;
+  font-size: 0.875rem;
 }
 
 .confirmButtons {

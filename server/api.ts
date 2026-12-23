@@ -37,6 +37,7 @@ export default function apiRouter(domain: string, wsInstance: ws.Instance, relay
   const calendarHandler = new CalendarHandler(domain);
   const ownPages = sameOrigin(domain);
   router.get('/calendar/connect', calendarHandler.connect);
+  router.patch('/calendar', ownPages, calendarHandler.update);
   router.delete('/calendar', ownPages, calendarHandler.delete);
 
   const hookHandler = new HookHandler(domain, relay);

@@ -3,6 +3,7 @@ import { type RequestHandler } from 'express';
 import LoginError from '../login-error';
 import { extractRequestToken } from '../request-utils';
 import { Strava } from '../strava';
+import { NoCalendar } from '../strava/raw-api';
 import { sendLoginPage } from './login-page';
 
 /** The app's own requests for its calendar link */
@@ -31,7 +32,8 @@ export class CalendarHandler {
       return false;
     });
     try {
-      await strava.createCalendar();
+      // Asked to log in again, as to allow private activities, even if the calendar works
+      await strava.createCalendar(req.query.again !== undefined);
       // There is one already: the window tells the app so, as after a login
       sendLoginPage(res, 'logged-in');
     } catch (e) {
@@ -43,6 +45,31 @@ export class CalendarHandler {
         console.error('Could not create a calendar:', e);
         sendLoginPage(res, 'failed', 500);
       }
+    }
+  };
+
+  /** Changes the calendar's options: so far, whether it includes private activities */
+  readonly update: RequestHandler = async (req, res) => {
+    const { includePrivate } = (req.body ?? {}) as { includePrivate?: unknown };
+    if (typeof includePrivate !== 'boolean') {
+      res.status(400).send({ type: 'Bad Request', error: 'Send includePrivate, as true or false' });
+      return;
+    }
+    const strava = await this.browserSession(req);
+    if (!strava) {
+      res.status(401).send({ type: 'Unauthorized', error: 'Not signed in' });
+      return;
+    }
+    try {
+      await strava.setCalendarIncludePrivate(includePrivate);
+      res.status(204).send();
+    } catch (e) {
+      if (e instanceof NoCalendar) {
+        res.status(404).send({ type: 'Not Found', error: 'No calendar' });
+        return;
+      }
+      console.error('Could not change a calendar:', e);
+      res.status(500).send({ type: 'Internal Server Error' });
     }
   };
 
