@@ -13,8 +13,18 @@ const emit = defineEmits<{
 }>();
 </script>
 <template>
-  <UserSettings :user="user" @logout="emit('logout')" />
-  <CalendarSettings :user="user" />
+  <section :class="$style.section">
+    <UserSettings :user="user" @logout="emit('logout')" />
+  </section>
+  <section :class="$style.section">
+    <CalendarSettings :user="user" />
+  </section>
 </template>
 
-<style scoped lang="scss"></style>
+<style module lang="scss">
+// Set apart as the tabs are from their panels
+.section + .section {
+  margin-block-start: 1rem;
+  border-block-start: 1px solid var(--color-weak);
+}
+</style>
