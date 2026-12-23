@@ -5,7 +5,7 @@ import { newContext } from './test';
 
 /** The fields of the mock's Strava activities that the tests check against */
 export interface StravaActivity {
-  id: number;
+  id_str: string;
   sport_type: string;
   start_date: string;
   distance: number;
@@ -102,7 +102,11 @@ async function allPages<T>(path: string): Promise<T[]> {
 export const mockActivities = () => allPages<StravaActivity>('/athlete/activities');
 
 /** Every route the mock serves, straight from its API */
-export const mockRoutes = () => allPages<StravaRoute>('/athletes/1/routes');
+export const mockRoutes = async () =>
+  allPages<StravaRoute>(`/athletes/${(await mockAthlete()).id_str}/routes`);
+
+/** The athlete the mock signs in */
+export const mockAthlete = () => mockApi<{ id_str: string }>('/athlete', {});
 
 /** The start of the UTC week, month or year an activity falls in, as the app groups them */
 export type Grouping = 'week-mon' | 'week-sat' | 'week-sun' | 'month' | 'year';

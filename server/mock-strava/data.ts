@@ -49,9 +49,20 @@ const RADII: Record<string, number> = { Ride: 6000, MountainBikeRide: 3000, Grav
 
 const DEVICES = ['Garmin Edge 530', 'Garmin Forerunner 255', 'Wahoo ELEMNT BOLT', 'Strava App'];
 
+/**
+ * Above 2^54, where a number holds only every fourth integer: an ID read from `id` rather than
+ * `id_str` comes out wrong, and neighbouring ones collide
+ */
+const ID_BASE = 2n ** 54n;
+
+/** An ID as Strava sends it: exact in `id_str`, and in `id` as a client parsing JSON reads it */
+function largeId(n: number): { id: number; id_str: string } {
+  const idStr = String(ID_BASE + BigInt(n));
+  return { id: Number(idStr), id_str: idStr };
+}
+
 export const ATHLETE: SummaryAthlete = {
-  id: 1,
-  id_str: '1',
+  ...largeId(1),
   resource_state: 2,
   firstname: 'Mock',
   lastname: 'Athlete',
@@ -125,22 +136,21 @@ function oldestDay(now: number): number {
 
 function activityOn(day: number): SummaryActivity {
   const start = day * DAY + MOCK_START_HOUR * 60 * 60 * 1000;
-  const id = start / 1000;
+  const seconds = start / 1000;
   const type = MOCK_ACTIVITY_TYPES[day % MOCK_ACTIVITY_TYPES.length];
   // The epoch was a Thursday
   const weekday = (day + 3) % 7;
-  const { map, points, distance } = loop(id, type);
+  const { map, points, distance } = loop(seconds, type);
   const movingTime = Math.round(distance / (SPEEDS[type] ?? 2));
-  const next = random(id + 1);
+  const next = random(seconds + 1);
   const elevLow = 500 + Math.round(next() * 50);
   const elevHigh = elevLow + Math.round(next() * 150);
   const isoStart = new Date(start).toISOString().replace(/\.\d+Z$/, 'Z');
   return {
-    id,
-    id_str: String(id),
-    external_id: `mock-${id}`,
-    upload_id: id,
-    upload_id_str: String(id),
+    ...largeId(day),
+    external_id: `mock-${seconds}`,
+    upload_id: seconds,
+    upload_id_str: String(seconds),
     athlete: { id: ATHLETE.id },
     name: `${WEEKDAYS[weekday]} ${type.toLowerCase()}`,
     distance,
@@ -188,7 +198,7 @@ export function allActivities(now = mockNow()): SummaryActivity[] {
   const activities: SummaryActivity[] = [];
   for (let day = Math.floor(now / DAY); day >= oldestDay(now); day -= 1) {
     const activity = activityOn(day);
-    if (activity.id * 1000 <= now) activities.push(activity);
+    if (Date.parse(activity.start_date) <= now) activities.push(activity);
   }
   return activities;
 }
@@ -202,14 +212,13 @@ export function allRoutes(): SummaryRoute[] {
   const types = [...new Set(MOCK_ACTIVITY_TYPES)].filter((type) => routeTypes.has(type));
   return types.flatMap((type, typeIndex) =>
     Array.from({ length: 10 }, (_, n): SummaryRoute => {
-      const id = 1000 + typeIndex * 100 + n;
-      const { map, distance } = loop(id * 7919, type);
+      const seed = 1000 + typeIndex * 100 + n;
+      const { map, distance } = loop(seed * 7919, type);
       return {
-        id,
-        id_str: String(id),
+        ...largeId(seed),
         name: `${type} route ${n + 1}`,
         distance,
-        elevation_gain: Math.round(random(id)() * 300),
+        elevation_gain: Math.round(random(seed)() * 300),
         map: { summary_polyline: map },
         private: n % 4 === 1,
         starred: n % 3 === 0,
