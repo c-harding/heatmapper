@@ -50,12 +50,16 @@ export async function contextWithAllFilters(browser: Browser, options?: BrowserC
   return context;
 }
 
-/** A token for the mock's API with every scope, got the way the app gets one, minus the browser */
-async function token(): Promise<string> {
+/**
+ * A token for the mock's API with every scope, got the way the app gets one, minus the browser, for
+ * the mock's athlete numbered `athlete`
+ */
+async function token(athlete = 1): Promise<string> {
   const form = new URLSearchParams({
     redirect_uri: `${CLIENT_URL}/api/token`,
     state: 'e2e',
     decision: 'authorize',
+    athlete: String(athlete),
   });
   for (const scope of ['read_all', 'activity:read', 'activity:read_all'])
     form.append('scope', scope);
@@ -73,11 +77,18 @@ async function token(): Promise<string> {
   return ((await response.json()) as { access_token: string }).access_token;
 }
 
-/** One request to the mock's API, as the backend would make it */
-export async function mockApi<T>(path: string, query: Record<string, string | number>): Promise<T> {
+/**
+ * One request to the mock's API, as the backend would make it, as the mock's first athlete unless
+ * another is numbered
+ */
+export async function mockApi<T>(
+  path: string,
+  query: Record<string, string | number>,
+  athlete = 1,
+): Promise<T> {
   const params = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
   const response = await fetch(`${SERVER_URL}/mock-strava/api/v3${path}?${params}`, {
-    headers: { Authorization: `Bearer ${await token()}` },
+    headers: { Authorization: `Bearer ${await token(athlete)}` },
   });
   return (await response.json()) as T;
 }

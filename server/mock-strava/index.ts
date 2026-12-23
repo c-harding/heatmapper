@@ -8,7 +8,7 @@ import {
 import { randomBytes } from 'crypto';
 import express, { type Request, type RequestHandler, type Response } from 'express';
 
-import { allActivities, allGear, allRoutes, ATHLETE } from './data';
+import { allActivities, allGear, allRoutes, ATHLETE, athleteNumbered, ATHLETES } from './data';
 
 /** What each scope lets the app do, worded as on Strava's consent form */
 const SCOPES: Record<string, string> = {
@@ -47,25 +47,30 @@ interface LoggedRequest {
 }
 
 /**
- * Codes and tokens carry their scopes, so that they survive a restart of the server, as the
- * sessions holding them do
+ * Codes and tokens carry their athlete's number and scopes, so that they survive a restart of the server, as
+ * the sessions holding them do
  */
-function issue(kind: 'code' | 'access' | 'refresh', scopes: string[], expiresAt = 0): string {
-  const encoded = Buffer.from(scopes.join(',')).toString('base64url');
+function issue(kind: 'code' | 'access' | 'refresh', athlete: number, scopes: string[], expiresAt = 0): string {
+  const encoded = Buffer.from(`${athlete}:${scopes.join(',')}`).toString('base64url');
   return `mock-${kind}-${encoded}-${expiresAt}-${randomBytes(8).toString('hex')}`;
 }
 
-/** The scopes a code or token carries, and when it expires (0 for never), if it is one of ours */
+/**
+ * The athlete and scopes a code or token carries, and when it expires (0 for never), if it is one
+ * of ours. One from before tokens carried an athlete is the first athlete's.
+ */
 function decode(kind: 'code' | 'access' | 'refresh', token: string | undefined) {
   const match = token?.match(new RegExp(`^mock-${kind}-([\\w-]*)-(\\d+)-[0-9a-f]+$`));
   if (!match) return undefined;
+  // Digits before a colon, as a scope such as activity:read has one too
+  const payload = Buffer.from(match[1], 'base64url').toString();
+  const [, athlete, scopes] = /^(\d+):(.*)$/s.exec(payload) ?? [undefined, undefined, payload];
   return {
-    scopes: Buffer.from(match[1], 'base64url').toString().split(',').filter(Boolean),
+    athlete: athlete === undefined ? 1 : Number(athlete),
+    scopes: scopes.split(',').filter(Boolean),
     expiresAt: Number(match[2]),
   };
 }
-
-const scopesOf = (kind: 'code' | 'access' | 'refresh', token: string | undefined) => decode(kind, token)?.scopes;
 
 const escape = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
@@ -100,6 +105,9 @@ function consentForm(query: Request['query']): string {
         ` <span>${escape(SCOPES[scope])} <code>${scope}</code></span></label>`,
     )
     .join('');
+  const athletes = ATHLETES.map(
+    (athlete, i) => `<option value="${i + 1}">${escape(`${athlete.firstname} ${athlete.lastname}`)}</option>`,
+  ).join('');
   const icon = `<img src="${escape(SERVER_DOMAIN + VITE_APP_FAVICON)}" alt="" onerror="this.remove()">`;
   return `<!doctype html>
 <html lang="en">
@@ -131,6 +139,7 @@ function consentForm(query: Request['query']): string {
 <hr>
 <form method="post">
   ${hidden}
+  <label>Sign in as <select name="athlete">${athletes}</select></label>
   <p><strong>${escape(VITE_APP_NAME)} will be able to:</strong></p>
   ${checkboxes}
   <button class="authorize" name="decision" value="authorize">Authorize</button>
@@ -187,7 +196,7 @@ export default function mockStravaRouter(): express.Router {
     '/oauth/authorize',
     express.urlencoded({ extended: false }),
     delayed(MOCK_DELAY_MS, (req, res) => {
-      const { redirect_uri: redirectUri, state, decision } = req.body as Record<string, string>;
+      const { redirect_uri: redirectUri, state, decision, athlete } = req.body as Record<string, string>;
       const target = appRedirect(redirectUri);
       if (!target) {
         res.status(400).send('redirect_uri must be on SERVER_DOMAIN');
@@ -197,7 +206,7 @@ export default function mockStravaRouter(): express.Router {
       if (decision === 'authorize') {
         const ticked = ([] as string[]).concat((req.body as { scope?: string | string[] }).scope ?? []);
         const scopes = ['read', ...ticked.filter((scope) => scope in SCOPES && scope !== 'read')];
-        target.searchParams.set('code', issue('code', scopes));
+        target.searchParams.set('code', issue('code', athleteNumbered(Number(athlete)) ? Number(athlete) : 1, scopes));
         target.searchParams.set('scope', scopes.join(','));
       } else {
         target.searchParams.set('error', 'access_denied');
@@ -210,11 +219,9 @@ export default function mockStravaRouter(): express.Router {
     '/oauth/token',
     delayed(MOCK_DELAY_MS, (req, res) => {
       const body = req.body as Record<string, string>;
-      const scopes =
-        body.grant_type === 'authorization_code'
-          ? scopesOf('code', body.code)
-          : scopesOf('refresh', body.refresh_token);
-      if (!scopes) {
+      const granted =
+        body.grant_type === 'authorization_code' ? decode('code', body.code) : decode('refresh', body.refresh_token);
+      if (!granted) {
         res.status(400).json({
           message: 'Bad Request',
           errors: [{ resource: 'RefreshToken', field: body.code ? 'code' : 'refresh_token', code: 'invalid' }],
@@ -225,12 +232,12 @@ export default function mockStravaRouter(): express.Router {
       const expiresAt = Math.floor(Date.now() / 1000) + MOCK_TOKEN_LIFETIME;
       res.json({
         token_type: 'Bearer',
-        access_token: issue('access', scopes, expiresAt),
-        // Strava keeps the scopes of the original login on a refresh
-        refresh_token: body.refresh_token ?? issue('refresh', scopes),
+        access_token: issue('access', granted.athlete, granted.scopes, expiresAt),
+        // Strava keeps the athlete and scopes of the original login on a refresh
+        refresh_token: body.refresh_token ?? issue('refresh', granted.athlete, granted.scopes),
         expires_at: expiresAt,
         expires_in: MOCK_TOKEN_LIFETIME,
-        ...(body.grant_type === 'authorization_code' ? { athlete: ATHLETE } : {}),
+        ...(body.grant_type === 'authorization_code' ? { athlete: athleteNumbered(granted.athlete) } : {}),
       });
     }),
   );
@@ -251,13 +258,14 @@ export default function mockStravaRouter(): express.Router {
       return;
     }
     res.locals.scopes = access.scopes;
+    res.locals.athlete = access.athlete;
     next();
   });
 
   api.get(
     '/athlete',
     delayed(MOCK_DELAY_MS, (_req, res) => {
-      res.json(ATHLETE);
+      res.json(athleteNumbered(res.locals.athlete));
     }),
   );
 
@@ -272,7 +280,7 @@ export default function mockStravaRouter(): express.Router {
       }
       const before = Number(req.query.before) || Infinity;
       const after = Number(req.query.after) || -Infinity;
-      const activities = allActivities().filter((activity) => {
+      const activities = allActivities(undefined, res.locals.athlete).filter((activity) => {
         const start = Date.parse(activity.start_date) / 1000;
         return (readAll || !activity.private) && start > after && start < before;
       });
@@ -286,7 +294,8 @@ export default function mockStravaRouter(): express.Router {
     '/athletes/:id/routes',
     delayed(MOCK_PAGE_DELAY_MS, (req, res) => {
       const scopes: string[] = res.locals.scopes;
-      const routes = req.params.id === ATHLETE.id_str ? allRoutes() : [];
+      // Only the first athlete has routes
+      const routes = req.params.id === ATHLETE.id_str && res.locals.athlete === 1 ? allRoutes() : [];
       res.json(page(scopes.includes('read_all') ? routes : routes.filter((route) => !route.private), req.query));
     }),
   );

@@ -3,6 +3,7 @@ import { readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 
 import { SESSIONS_DIR } from '../env';
+import { mockAthlete } from './data';
 import { expectAllActivities, loadButton, logIn, loginPrompt, mockRequests } from './helpers';
 import { expect, test } from './test';
 
@@ -128,4 +129,30 @@ test('a session deleted from the server is reconnected under the same ID', async
   await logIn(page);
   await expectAllActivities(page);
   expect(await loginCookie(context)).toEqual(cookie);
+});
+
+test('signing in again as another athlete moves the session to them', async ({ page, context }) => {
+  const { id_str: firstAthlete } = await mockAthlete();
+  const cookie = await loginCookie(context);
+  await editSession(context, (session) => {
+    session.stravaRefreshToken = 'not-one-of-the-mock-s';
+    session.stravaExpiry = 1;
+  });
+
+  await page.reload();
+  await loadButton(page).click();
+  await expect(reconnectPrompt(page)).toBeVisible();
+  await logIn(page, { athlete: 'Other Athlete' });
+  await expect(loadButton(page)).toHaveAccessibleName('Reload');
+
+  // The same session, now theirs, and no longer the first athlete's
+  expect(await loginCookie(context)).toEqual(cookie);
+  await page.getByRole('button', { name: 'User' }).click();
+  await expect(page.getByRole('link', { name: 'Other Athlete' })).toBeVisible();
+  const first = await readFile(join(SESSIONS_DIR, `user-${firstAthlete}.json`), 'utf-8').catch(
+    () => '{}',
+  );
+  expect((JSON.parse(first) as { sessions?: string[] }).sessions ?? []).not.toContain(
+    cookie?.value,
+  );
 });

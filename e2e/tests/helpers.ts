@@ -45,12 +45,20 @@ export async function openConsent(page: Page, { keepSignedIn = true } = {}) {
   return consent;
 }
 
-/** Log in through the popup, as most people do, leaving out any scopes in `untick` */
+/**
+ * Log in through the popup, as most people do, leaving out any scopes in `untick`, as the mock's
+ * first athlete unless another is named
+ */
 export async function logIn(
   page: Page,
-  { untick = [], ...options }: { keepSignedIn?: boolean; untick?: string[] } = {},
+  {
+    untick = [],
+    athlete,
+    ...options
+  }: { keepSignedIn?: boolean; untick?: string[]; athlete?: string } = {},
 ) {
   const consent = await openConsent(page, options);
+  if (athlete) await consent.getByLabel('Sign in as').selectOption({ label: athlete });
   for (const scope of untick) {
     await consent.locator(`input[type=checkbox][value="${scope}"]`).uncheck();
   }

@@ -156,6 +156,7 @@ export default class RawStravaApi {
     };
 
     const athlete = data.athlete;
+    let previousAthlete: string | undefined;
 
     await Promise.all([
       updateFile<Partial<Cache> & Pick<Cache, 'stravaAthlete'>>(
@@ -164,21 +165,36 @@ export default class RawStravaApi {
           if (!athlete) throw new Error('Did not receive Athlete ID on first login');
           return { stravaAthlete: athlete.id_str };
         },
-        (oldCache): Cache => ({
-          ...oldCache,
-          stravaScope: scope ? scope.split(',') : oldCache.stravaScope,
-          stravaAccessToken: data.access_token,
-          stravaRefreshToken: data.refresh_token,
-          stravaExpiry: data.expires_at,
-        }),
+        (oldCache): Cache => {
+          if (athlete && oldCache.stravaAthlete !== athlete.id_str) previousAthlete = oldCache.stravaAthlete;
+          return {
+            ...oldCache,
+            ...(athlete && { stravaAthlete: athlete.id_str }),
+            stravaScope: scope ? scope.split(',') : oldCache.stravaScope,
+            stravaAccessToken: data.access_token,
+            stravaRefreshToken: data.refresh_token,
+            stravaExpiry: data.expires_at,
+          };
+        },
       ),
       athlete &&
         updateFile<Partial<UserCache>, UserCache>(userCacheFile(athlete.id_str), {}, (oldUser) =>
           this.athleteToUser(athlete, oldUser.sessions),
         ),
     ]);
+    // Signed in as someone else: the session moves to their record
+    if (previousAthlete !== undefined) await this.leaveUser(previousAthlete);
 
     return data.access_token;
+  }
+
+  /** Takes this session out of an athlete's record, deleting the record once nothing is left in it */
+  private async leaveUser(athlete: string) {
+    await updateFile<Partial<UserCache>>(userCacheFile(athlete), undefined, (user) => {
+      user.sessions = user.sessions?.filter((value) => value !== this.token) ?? [];
+      // null => delete the file
+      return user.sessions.length > 0 ? user : null;
+    });
   }
 
   async getUserId(): Promise<string> {
@@ -320,17 +336,7 @@ export default class RawStravaApi {
   async logout() {
     try {
       const cache = await this.loadCache();
-      await updateFile<Partial<UserCache>>(userCacheFile(cache.stravaAthlete), undefined, (user) => {
-        // Remove the session from this file
-        user.sessions = user.sessions?.filter((value) => value !== this.token) ?? [];
-
-        if (user.sessions.length > 0) {
-          return user;
-        } else {
-          // null => delete the file
-          return null;
-        }
-      });
+      await this.leaveUser(cache.stravaAthlete);
       await deleteFile(sessionCacheFile(this.token));
     } catch (e) {
       if (e instanceof LoginError) return;

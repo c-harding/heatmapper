@@ -20,7 +20,11 @@ const DAY = 24 * 60 * 60 * 1000;
 /** Activities start at this hour, UTC */
 const MOCK_START_HOUR = 7;
 
+/** Munich, where the first athlete's activities are */
 const CENTRE: LatLng = [48.137, 11.575];
+
+/** London, where the other athlete's are, so that they are easy to tell apart on the map */
+const OTHER_CENTRE: LatLng = [51.507, -0.128];
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -78,6 +82,23 @@ export const ATHLETE: SummaryAthlete = {
   updated_at: '2015-01-01T00:00:00Z',
 };
 
+/** Who can sign in to the mock, numbered from 1: the first is the default, and a test can choose another */
+export const ATHLETES: SummaryAthlete[] = [
+  ATHLETE,
+  {
+    ...ATHLETE,
+    ...largeId(2),
+    firstname: 'Other',
+    lastname: 'Athlete',
+    city: 'London',
+    state: 'England',
+    country: 'United Kingdom',
+  },
+];
+
+/** An athlete by their number in the mock, from 1 */
+export const athleteNumbered = (n: number): SummaryAthlete | undefined => ATHLETES[n - 1];
+
 /** A pseudo-random generator, so that the same seed always draws the same path */
 function random(seed: number) {
   let state = seed % 2147483647 || 1;
@@ -95,14 +116,14 @@ function distanceBetween([lat1, lng1]: LatLng, [lat2, lng2]: LatLng): number {
   return 2 * 6371000 * Math.asin(Math.sqrt(a));
 }
 
-/** A wobbly loop near the centre, with its length in metres */
-function loop(seed: number, type: string) {
+/** A wobbly loop near a centre, with its length in metres */
+function loop(seed: number, type: string, around = CENTRE) {
   const next = random(seed);
   const radius = (RADII[type] ?? 1500) * (0.6 + next() * 0.8);
   const metresPerDegree = 111320;
   const centre: LatLng = [
-    CENTRE[0] + ((next() - 0.5) * 20000) / metresPerDegree,
-    CENTRE[1] + ((next() - 0.5) * 30000) / (metresPerDegree * Math.cos((CENTRE[0] * Math.PI) / 180)),
+    around[0] + ((next() - 0.5) * 20000) / metresPerDegree,
+    around[1] + ((next() - 0.5) * 30000) / (metresPerDegree * Math.cos((around[0] * Math.PI) / 180)),
   ];
   const points: LatLng[] = [];
   const count = 40;
@@ -134,24 +155,26 @@ function oldestDay(now: number): number {
   return Math.floor((Number.isNaN(oldest) ? now - 365 * DAY : oldest) / DAY);
 }
 
-function activityOn(day: number): SummaryActivity {
-  const start = day * DAY + MOCK_START_HOUR * 60 * 60 * 1000;
+function activityOn(day: number, athlete: number): SummaryActivity {
+  // Two hours later for each further athlete
+  const start = day * DAY + (MOCK_START_HOUR + 2 * (athlete - 1)) * 60 * 60 * 1000;
   const seconds = start / 1000;
-  const type = MOCK_ACTIVITY_TYPES[day % MOCK_ACTIVITY_TYPES.length];
+  const type = MOCK_ACTIVITY_TYPES[(day + athlete - 1) % MOCK_ACTIVITY_TYPES.length];
   // The epoch was a Thursday
   const weekday = (day + 3) % 7;
-  const { map, points, distance } = loop(seconds, type);
+  const { map, points, distance } = loop(seconds, type, athlete === 1 ? CENTRE : OTHER_CENTRE);
   const movingTime = Math.round(distance / (SPEEDS[type] ?? 2));
   const next = random(seconds + 1);
   const elevLow = 500 + Math.round(next() * 50);
   const elevHigh = elevLow + Math.round(next() * 150);
   const isoStart = new Date(start).toISOString().replace(/\.\d+Z$/, 'Z');
   return {
-    ...largeId(day),
+    // A million days apart, so that two athletes' activities never share an ID
+    ...largeId((athlete - 1) * 1_000_000 + day),
     external_id: `mock-${seconds}`,
     upload_id: seconds,
     upload_id_str: String(seconds),
-    athlete: { id: ATHLETE.id },
+    athlete: { id: (athleteNumbered(athlete) ?? ATHLETE).id },
     name: `${WEEKDAYS[weekday]} ${type.toLowerCase()}`,
     distance,
     moving_time: movingTime,
@@ -194,10 +217,10 @@ function activityOn(day: number): SummaryActivity {
 }
 
 /** One activity a day from the oldest day to today, newest first, as Strava sorts by start date */
-export function allActivities(now = mockNow()): SummaryActivity[] {
+export function allActivities(now = mockNow(), athlete = 1): SummaryActivity[] {
   const activities: SummaryActivity[] = [];
   for (let day = Math.floor(now / DAY); day >= oldestDay(now); day -= 1) {
-    const activity = activityOn(day);
+    const activity = activityOn(day, athlete);
     if (Date.parse(activity.start_date) <= now) activities.push(activity);
   }
   return activities;
