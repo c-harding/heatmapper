@@ -9,6 +9,8 @@ services:
     environment:
       - SERVER_PORT
     restart: always
+    # Stops one deployment exhausting the memory of a host it shares with others.
+    mem_limit: 256m
     build: .
     ports:
       - '${SERVER_PORT:-8080}:${SERVER_PORT:-8080}'

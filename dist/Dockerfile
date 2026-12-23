@@ -21,5 +21,7 @@ COPY . ./
 WORKDIR /usr/src/app/dist/server
 
 ENV NODE_ENV=production
+# Leaves room under the compose memory limit for what Node uses outside the heap.
+ENV NODE_OPTIONS=--max-old-space-size=128
 
 CMD ["pm2-runtime","app.js"]
