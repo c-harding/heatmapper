@@ -19,7 +19,7 @@ import { v4 as uuid, validate as validateUUID } from 'uuid';
 import LoginError, { CannotLogin, InvalidLogin, NeedsLogin, WrongAthlete } from '../login-error';
 import { deleteFile, updateFile } from './file';
 import { type SummaryAthlete } from './model';
-import { addCallback } from './token';
+import { addCallback, LoginTimeout } from './token';
 
 const sessionCacheFile = (token: string) => join(SESSIONS_DIR, `${token}.json`);
 const userCacheFile = (userId: string) => join(SESSIONS_DIR, `user-${userId}.json`);
@@ -354,9 +354,11 @@ export default class RawStravaApi {
   /** Asks the browser to log in with Strava, on its consent page even if Strava would skip it when `consent` is set */
   async getAccessTokenFromBrowser(consent = false): Promise<void> {
     if (!this.loginCallback) throw new CannotLogin('requestLogin is null');
-    const athleteInfoPromise = addCallback(this.token, { signal: this.abortSignal }, (oauthResponse) => {
-      return this.getStravaToken(oauthResponse.scope, oauthResponse.code);
-    });
+    const awaitLogin = () =>
+      addCallback(this.token, { signal: this.abortSignal }, (oauthResponse) => {
+        return this.getStravaToken(oauthResponse.scope, oauthResponse.code);
+      });
+    let login = awaitLogin();
 
     const redirectUrl = `${this.domain}/api/token`;
     // A calendar shows only activities, so its login does not ask for routes (read_all)
@@ -370,19 +372,27 @@ export default class RawStravaApi {
       `${STRAVA_BROWSER_BASE_URL}/oauth/authorize?client_id=${stravaClientId}&response_type=code&redirect_uri=${redirectUrl}&state=${this.token}&approval_prompt=${consent ? 'force' : 'auto'}&scope=${scope}`,
     );
 
-    try {
-      await athleteInfoPromise;
-
-      // If we do not continue after login, return a never-resolving promise.
-      // This prevents the subsequent request from completing.
-      if (!continueAfterLogin) await new Promise(() => undefined);
-    } catch (e) {
-      // A closed request cannot log in, and retrying would only wait on it again
-      if (this.abortSignal?.aborted) throw e;
-      if (continueAfterLogin) {
-        await this.getAccessTokenFromBrowser(consent);
+    for (;;) {
+      try {
+        await login;
+        break;
+      } catch (e) {
+        // A closed request cannot log in, and retrying would only wait on it again
+        if (this.abortSignal?.aborted) throw e;
+        if (continueAfterLogin) {
+          await this.getAccessTokenFromBrowser(consent);
+          return;
+        }
+        // The app's login prompt keeps the address it was given, so waits on it again. A
+        // calendar's login window asks afresh each time.
+        if (e instanceof LoginTimeout || this.sessionType === SessionType.CALENDAR) return;
+        login = awaitLogin();
       }
     }
+
+    // If we do not continue after login, return a never-resolving promise.
+    // This prevents the subsequent request from completing.
+    if (!continueAfterLogin) await new Promise(() => undefined);
   }
 
   /** Asks Strava for new tokens even when the cached access token is still good */

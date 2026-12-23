@@ -15,6 +15,11 @@ interface Waiter {
   resolve: (value: unknown) => void;
 }
 
+/** A login that no one finished in time */
+export class LoginTimeout extends Error {
+  name = 'LoginTimeout';
+}
+
 /** Everyone waiting on each login, keyed by its state. The code it returns can only be used once. */
 const waiters = new Map<string, Waiter[]>();
 
@@ -75,7 +80,7 @@ export function addCallback(
     signal?.addEventListener('abort', onAbort, { once: true });
     const timer = setTimeout(() => {
       removeOwn();
-      reject(new Error(`Timeout after ${timeout}ms`));
+      reject(new LoginTimeout(`Timeout after ${timeout}ms`));
     }, timeout);
   });
 }

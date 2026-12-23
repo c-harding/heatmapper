@@ -1,3 +1,8 @@
+import {
+  LOGIN_FAILURE_SHOWN,
+  type LoginFailedMessage,
+  type LoginFailure,
+} from '@strava-heatmapper/shared/interfaces';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 
@@ -9,6 +14,27 @@ export type LoginOrigin = 'user' | 'socket';
 /** Opens the window that logins go through, as only a click may */
 export function openLoginWindow(url: string): Window | null {
   return window.open(url, 'menubar=false,toolbar=false,width=300, height=300');
+}
+
+/** Whether a login window's message says it failed */
+export const isLoginFailure = (data: unknown): data is LoginFailedMessage =>
+  typeof data === 'object' &&
+  data !== null &&
+  (data as Partial<LoginFailedMessage>).type === 'heatmapper:login-failed';
+
+/** What to tell of each way a browser's login can fail, unless it needs no telling */
+const failureMessages: Record<LoginFailure, string | undefined> = {
+  cancelled: undefined,
+  busy: 'Strava is busy, please try again in a few minutes',
+  unreachable: 'Cannot reach Strava, please try again later',
+  'wrong-athlete': 'Cannot log in, please try again',
+  'signed-out': 'Cannot log in, please try again',
+  failed: 'Cannot log in, please try again',
+};
+
+/** Why the login prompt's last attempt failed, as a new object each time */
+export interface PromptFailure {
+  message: string;
 }
 
 /** The token in the login cookie, if there is one */
@@ -29,6 +55,12 @@ export const useContinueLoginStore = defineStore('continueLogin', () => {
 
   /** Whether the login prompt renews the session in the cookie, rather than starting one */
   const reconnecting = ref(false);
+
+  /** Why the login prompt's last attempt failed, for it to show */
+  const failure = ref<PromptFailure>();
+
+  /** The window each token's login last opened */
+  const popups = new Map<string, Window>();
 
   const waiting = new Map<string, Wait[]>();
   const messageHandlers = new Map<string, (e: MessageEvent<string>) => void>();
@@ -59,10 +91,12 @@ export const useContinueLoginStore = defineStore('continueLogin', () => {
       const messageHandler = messageHandlers.get(token);
       if (messageHandler) window.removeEventListener('message', messageHandler);
       messageHandlers.delete(token);
+      popups.delete(token);
       if (promptToken === token) {
         continueLogin.value = undefined;
         promptToken = undefined;
         reconnecting.value = false;
+        failure.value = undefined;
       }
     }
 
@@ -81,13 +115,26 @@ export const useContinueLoginStore = defineStore('continueLogin', () => {
         document.cookie = `token=${token};SameSite=Lax${secure}${lifetime}`;
       }
       if (!messageHandlers.has(token)) {
-        const messageHandler = (e: MessageEvent<string>) => {
+        const messageHandler = (e: MessageEvent<unknown>) => {
           if (e.data === 'heatmapper:logged-in') loggedIn(token);
+          // Only this login's window: the calendar has its own
+          if (!isLoginFailure(e.data) || e.source !== popups.get(token)) return;
+          // The window stays open, showing what went wrong, until told it has been shown here.
+          // The prompt stays too, as the server waits on the same login again.
+          popups.get(token)!.postMessage(LOGIN_FAILURE_SHOWN, window.location.origin);
+          const message = failureMessages[e.data.reason];
+          if (message) failure.value = { message };
         };
         messageHandlers.set(token, messageHandler);
         window.addEventListener('message', messageHandler);
       }
-      openLoginWindow(location);
+      failure.value = undefined;
+      const popup = openLoginWindow(location);
+      if (popup) popups.set(token, popup);
+      else
+        failure.value = {
+          message: 'Cannot open the Strava login, please allow pop-ups for this site',
+        };
     };
 
     return new Promise<string>((resolve) => {
@@ -98,6 +145,7 @@ export const useContinueLoginStore = defineStore('continueLogin', () => {
   return {
     continueLogin,
     reconnecting,
+    failure,
 
     waitForLogin,
     loggedIn,

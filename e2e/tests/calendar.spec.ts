@@ -6,6 +6,8 @@ import { CLIENT_URL, SESSIONS_DIR } from '../env';
 import { mockActivities } from './data';
 import {
   clearMockFailures,
+  decide,
+  failExchange,
   failMock,
   logIn,
   loginPrompt,
@@ -85,25 +87,6 @@ test('should not request routes for the calendar', async ({ page }) => {
   await expect(scope('read_all')).toHaveCount(0);
   await consent.close();
 });
-
-/** Clicks a button on the consent form, and waits for the login window to close */
-async function decide(consent: Page, button: 'Authorize' | 'Cancel') {
-  // Listened for first, as the window can close before the click returns
-  const closed = consent.waitForEvent('close');
-  await consent.getByRole('button', { name: button }).click();
-  await closed;
-}
-
-/** Makes the mock fail the exchange of the code that the consent form is about to send back */
-async function failExchange(consent: Page, status: number | 'drop') {
-  await consent.route(/\/oauth\/authorize\?/, async (route) => {
-    if (route.request().method() !== 'POST') return route.continue();
-    const response = await route.fetch({ maxRedirects: 0 });
-    const code = new URL(response.headers().location).searchParams.get('code');
-    await failMock(code!, status, { path: '/oauth/token' });
-    await route.fulfill({ response });
-  });
-}
 
 const connectError = (page: Page) => settings(page).getByRole('alert');
 /** The error shown on the connect button, as a screen reader hears it, without the icon's name */

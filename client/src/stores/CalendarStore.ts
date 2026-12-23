@@ -1,14 +1,13 @@
 import {
   type CalendarRange,
   LOGIN_FAILURE_SHOWN,
-  type LoginFailedMessage,
   type LoginFailure,
 } from '@strava-heatmapper/shared/interfaces';
 import { defineStore } from 'pinia';
 
 import { TooltipError } from '@/components/tooltip/TooltipError';
 
-import { openLoginWindow } from './ContinueLoginStore';
+import { isLoginFailure, openLoginWindow } from './ContinueLoginStore';
 import { useUserStore } from './UserStore';
 
 /** What to tell of each way the calendar's login can fail, unless it needs no telling */
@@ -20,11 +19,6 @@ const failureMessages: Record<LoginFailure, string | undefined> = {
   'signed-out': 'You are no longer signed in, please sign in again',
   failed: 'Cannot create the link, please try again',
 };
-
-const isLoginFailure = (data: unknown): data is LoginFailedMessage =>
-  typeof data === 'object' &&
-  data !== null &&
-  (data as Partial<LoginFailedMessage>).type === 'heatmapper:login-failed';
 
 export const useCalendarStore = defineStore('calendar', () => {
   const userStore = useUserStore();

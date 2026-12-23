@@ -129,6 +129,25 @@ export async function logIn(
   await closed;
 }
 
+/** Clicks a button on the consent form, and waits for the login window to close */
+export async function decide(consent: Page, button: 'Authorize' | 'Cancel') {
+  // Listened for first, as the window can close before the click returns
+  const closed = consent.waitForEvent('close');
+  await consent.getByRole('button', { name: button }).click();
+  await closed;
+}
+
+/** Makes the mock fail the exchange of the code that the consent form is about to send back */
+export async function failExchange(consent: Page, status: number | 'drop') {
+  await consent.route(/\/oauth\/authorize\?/, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch({ maxRedirects: 0 });
+    const code = new URL(response.headers().location).searchParams.get('code');
+    await failMock(code!, status, { path: '/oauth/token' });
+    await route.fulfill({ response });
+  });
+}
+
 export async function expectAllActivities(page: Page) {
   await expect(totals(page)).toHaveText(`${activityCount().toLocaleString('en-GB')} activities`);
   await expect(loadButton(page)).toHaveAccessibleName('Reload');
