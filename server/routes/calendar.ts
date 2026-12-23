@@ -1,3 +1,4 @@
+import { type CalendarRange, calendarRanges } from '@strava-heatmapper/shared/interfaces';
 import { type RequestHandler } from 'express';
 
 import LoginError from '../login-error';
@@ -48,11 +49,16 @@ export class CalendarHandler {
     }
   };
 
-  /** Changes the calendar's options: so far, whether it includes private activities */
+  /** Changes the calendar's options: whether it includes private activities, and how far back it goes */
   readonly update: RequestHandler = async (req, res) => {
-    const { includePrivate } = (req.body ?? {}) as { includePrivate?: unknown };
-    if (typeof includePrivate !== 'boolean') {
-      res.status(400).send({ type: 'Bad Request', error: 'Send includePrivate, as true or false' });
+    const { includePrivate, range } = (req.body ?? {}) as { includePrivate?: unknown; range?: unknown };
+    const validPrivate = includePrivate === undefined || typeof includePrivate === 'boolean';
+    const validRange = range === undefined || calendarRanges.includes(range as CalendarRange);
+    if (!validPrivate || !validRange || (includePrivate === undefined && range === undefined)) {
+      res.status(400).send({
+        type: 'Bad Request',
+        error: `Send includePrivate, as true or false, or range, as one of ${calendarRanges.join(', ')}`,
+      });
       return;
     }
     const strava = await this.browserSession(req);
@@ -61,7 +67,10 @@ export class CalendarHandler {
       return;
     }
     try {
-      await strava.setCalendarIncludePrivate(includePrivate);
+      await strava.setCalendarOptions({
+        includePrivate: includePrivate as boolean | undefined,
+        range: range as CalendarRange | undefined,
+      });
       res.status(204).send();
     } catch (e) {
       if (e instanceof NoCalendar) {

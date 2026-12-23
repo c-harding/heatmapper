@@ -15,6 +15,11 @@ export interface CalendarUrls {
 /** Why a calendar link has stopped updating: Strava does not allow its activities, or its login has gone */
 export type CalendarProblem = 'not-allowed' | 'stopped';
 
+/** How far back a calendar's activities go */
+export type CalendarRange = '3-months' | '12-months' | 'all';
+
+export const calendarRanges: readonly CalendarRange[] = ['3-months', '12-months', 'all'];
+
 /** How a calendar link is faring */
 export interface CalendarStatus {
   problem?: CalendarProblem;
@@ -24,6 +29,7 @@ export interface CalendarStatus {
   privateAllowed: boolean;
   /** Whether its owner wants private activities in it, which only matters if they are allowed */
   includePrivate: boolean;
+  range: CalendarRange;
 }
 
 export default interface UserInfo extends BaseUser {

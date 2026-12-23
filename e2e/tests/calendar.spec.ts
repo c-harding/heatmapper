@@ -253,6 +253,21 @@ function icalEvents(text: string): Map<string, string>[] {
 /** `2026-12-22T08:00:00Z`, Strava's local time, as iCalendar's `20261222T080000` */
 const icalLocal = (stravaLocal: string) => stravaLocal.replace(/[-:]|Z$/g, '');
 
+const rangeDropdown = (page: Page) => settings(page).getByLabel('Activities from:');
+
+/** Chooses a time range, once it is saved */
+async function chooseRange(page: Page, label: string) {
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/calendar') && response.request().method() === 'PATCH',
+  );
+  await rangeDropdown(page).selectOption({ label });
+  expect((await saved).ok()).toBe(true);
+}
+
+/** Lets the feed hold every mock activity, not only the last 12 months */
+const showAllTime = (page: Page) => chooseRange(page, 'All time');
+
 test.describe('the feed', () => {
   let address: string;
 
@@ -276,6 +291,7 @@ test.describe('the feed', () => {
   });
 
   test('should list every activity by its exact ID', async ({ page }) => {
+    await showAllTime(page);
     const response = await page.request.get(address);
     expect(response.status()).toBe(200);
     expect(response.headers()['content-type']).toContain('text/calendar');
@@ -413,6 +429,7 @@ test.describe('private activities', () => {
 
   test('should include private activities by default', async ({ page }) => {
     await createLink(page);
+    await showAllTime(page);
     await expect(privateBox(page)).toBeChecked();
 
     const ids = await feedIds(page, await addressField(page).inputValue());
@@ -423,6 +440,7 @@ test.describe('private activities', () => {
 
   test('should leave out private activities once unticked', async ({ page }) => {
     await createLink(page);
+    await showAllTime(page);
     await privateBox(page).uncheck();
     await expect(privateBox(page)).not.toBeChecked();
 
@@ -453,6 +471,7 @@ test.describe('private activities', () => {
       await expect(privateBox(page)).toBeChecked();
       await expect(privateBox(page)).toBeEnabled();
       await expect(addressField(page)).toHaveValue(address);
+      await showAllTime(page);
       expect(await feedIds(page, address)).toEqual(expect.arrayContaining(await privateIds()));
     });
 
@@ -483,5 +502,67 @@ test.describe('private activities', () => {
       await expect(privateBox(page)).not.toBeChecked();
       await expect(settings(page).getByRole('alert')).toBeHidden();
     });
+  });
+});
+
+test.describe('time range', () => {
+  /** Mock activities by ID, with when each started */
+  const starts = async () =>
+    new Map((await mockActivities()).map(({ id_str, start_date }) => [id_str, start_date]));
+
+  /** Checks that the feed holds the activities of the last few months, give or take a day */
+  async function expectMonths(page: Page, months: number) {
+    const ids = await feedIds(page, await addressField(page).inputValue());
+    const started = await starts();
+    const cutoff = new Date();
+    cutoff.setUTCMonth(cutoff.getUTCMonth() - months);
+    const day = 24 * 60 * 60 * 1000;
+    const newest = [...started.values()].filter(
+      (start) => Date.parse(start) > cutoff.getTime() + day,
+    );
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) {
+      expect(Date.parse(started.get(id)!)).toBeGreaterThan(cutoff.getTime() - day);
+    }
+    expect(ids.length).toBeGreaterThanOrEqual(newest.length);
+    // The mock has older activities, which are left out
+    expect(ids.length).toBeLessThan(started.size);
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await createLink(page);
+  });
+
+  test('should default to the last 12 months', async ({ page }) => {
+    await expect(rangeDropdown(page)).toHaveValue('12-months');
+    await expect(settings(page)).toContainText(
+      'Older activities disappear from the calendar after the time limit.',
+    );
+    await expectMonths(page, 12);
+  });
+
+  test('should change to the last 3 months, and keep the choice', async ({ page }) => {
+    await chooseRange(page, 'Last 3 months');
+    await expectMonths(page, 3);
+
+    await reopenSettings(page);
+    await expect(rangeDropdown(page)).toHaveValue('3-months');
+  });
+
+  test('should include every activity for all time', async ({ page }) => {
+    await showAllTime(page);
+    const ids = await feedIds(page, await addressField(page).inputValue());
+    expect(ids.length).toBe((await mockActivities()).length);
+  });
+
+  test('should show an error and keep the range when saving fails', async ({ page }) => {
+    await page.route('/api/calendar', (route) =>
+      route.request().method() === 'PATCH' ? route.fulfill({ status: 500 }) : route.fallback(),
+    );
+    await rangeDropdown(page).selectOption({ label: 'Last 3 months' });
+    await expect(settings(page).getByRole('alert')).toMatchAriaSnapshot(
+      '- alert: Cannot change the calendar, please try again later',
+    );
+    await expect(rangeDropdown(page)).toHaveValue('12-months');
   });
 });

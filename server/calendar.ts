@@ -1,4 +1,4 @@
-import { type CalendarProblem } from '@strava-heatmapper/shared/interfaces';
+import { type CalendarProblem, type CalendarRange } from '@strava-heatmapper/shared/interfaces';
 import { runningSportGroup } from '@strava-heatmapper/shared/interfaces/SportType';
 import express from 'express';
 import ical from 'ical-generator';
@@ -8,6 +8,15 @@ import { getSportIcon } from './sport-icons';
 import { Strava } from './strava';
 import { type SummaryActivity } from './strava/model';
 import { SessionType } from './strava/raw-api';
+
+const rangeMonths: Record<CalendarRange, number | undefined> = { '3-months': 3, '12-months': 12, all: undefined };
+
+/** When a calendar's range starts, in seconds since the epoch, for Strava's `after`; none for all time */
+function rangeStart(range: CalendarRange): number | undefined {
+  const months = rangeMonths[range];
+  if (months === undefined) return undefined;
+  return Temporal.Now.zonedDateTimeISO('UTC').subtract({ months }).epochMilliseconds / 1000;
+}
 
 const twoDigits = (val: number) => String(val).padStart(2, '0');
 
@@ -98,8 +107,8 @@ export default function calendarRouter(domain: string): express.Router {
         refused(options.problem);
         return;
       }
-      // Strava takes seconds over each page, and a calendar app waits for the whole history
-      for await (const activity of strava.getStravaActivities(undefined, undefined, 4)) {
+      // Strava takes seconds over each page, and a calendar app waits for every one in range
+      for await (const activity of strava.getStravaActivities(rangeStart(options.range), undefined, 4)) {
         if (options.includePrivate || !activity.private) activities.push(activity);
       }
     } catch (e) {

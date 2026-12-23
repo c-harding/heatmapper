@@ -1,5 +1,9 @@
 <script lang="ts" setup>
-import { type UserInfo } from '@strava-heatmapper/shared/interfaces';
+import {
+  type CalendarRange,
+  calendarRanges,
+  type UserInfo,
+} from '@strava-heatmapper/shared/interfaces';
 import { computed, ref } from 'vue';
 
 import { useCalendarStore } from '@/stores/CalendarStore';
@@ -11,6 +15,7 @@ import ErrorTooltip from '../tooltip/ErrorTooltip.vue';
 import { TooltipError } from '../tooltip/TooltipError';
 import { useErrorTooltip } from '../tooltip/useErrorTooltip';
 import UIButton from '../ui/UIButton.vue';
+import UIDropdown, { type DropdownOption } from '../ui/UIDropdown.vue';
 import UILabelledIcon from '../ui/UILabelledIcon.vue';
 import UIModal from '../ui/UIModal.vue';
 import UIMultiText from '../ui/UIMultiText.vue';
@@ -67,7 +72,7 @@ const {
 async function togglePrivate(event: Event) {
   const checkbox = event.target as HTMLInputElement;
   try {
-    await calendarStore.setIncludePrivate(checkbox.checked);
+    await calendarStore.setOptions({ includePrivate: checkbox.checked });
   } catch (error) {
     if (!(error instanceof TooltipError)) throw error;
     showPrivateError(error.message, error.timeout);
@@ -95,10 +100,46 @@ async function allowPrivate() {
     if (!userStore.user?.calendarStatus?.privateAllowed) {
       throw new TooltipError('Strava did not allow private activities', { timeout: 0 });
     }
-    await calendarStore.setIncludePrivate(true);
+    await calendarStore.setOptions({ includePrivate: true });
   } catch (error) {
     if (!(error instanceof TooltipError)) throw error;
     showAllowPrivateError(error.message, error.timeout);
+  }
+}
+
+const {
+  targetRef: rangeControl,
+  errorMessage: rangeError,
+  dismissLast: dismissRangeError,
+  showError: showRangeError,
+} = useErrorTooltip();
+
+/** The range being saved, shown until it is */
+const savingRange = ref<CalendarRange>();
+
+const rangeOptions: (DropdownOption & { value: CalendarRange })[] = [
+  { value: '3-months', label: 'Last 3 months' },
+  { value: '12-months', label: 'Last 12 months' },
+  { value: 'all', label: 'All time' },
+];
+
+const range = computed<string | undefined>({
+  get: () => savingRange.value ?? user.calendarStatus?.range ?? '12-months',
+  set: (value) => {
+    const chosen = calendarRanges.find((option) => option === value);
+    if (chosen) void saveRange(chosen);
+  },
+});
+
+async function saveRange(value: CalendarRange) {
+  savingRange.value = value;
+  try {
+    await calendarStore.setOptions({ range: value });
+  } catch (error) {
+    if (!(error instanceof TooltipError)) throw error;
+    showRangeError(error.message, error.timeout);
+  } finally {
+    savingRange.value = undefined;
   }
 }
 
@@ -125,85 +166,97 @@ async function copy(url: string) {
 <template>
   <h3>Calendar</h3>
   <!-- A problem and its fix, set apart as an error -->
-  <div :class="problem && $style.problem">
-    <p v-if="problem === 'stopped'">
-      This calendar link has stopped updating, as Strava no longer accepts its login.
-    </p>
-    <p v-else-if="problem === 'not-allowed'">
-      This calendar link is not updating, as it is not authorised to view your activities.
-    </p>
-    <p v-else-if="user.calendarUrls">
-      Your activities are available as a calendar. Calendar apps check for new ones anywhere from
-      every few hours to once a day.
-      <template v-if="lastChecked">Last loaded {{ timeAgo(lastChecked) }}.</template>
-      <template v-else>No calendar app has loaded it yet.</template>
-    </p>
-    <p v-else>
-      See your activities in Apple Calendar, Google Calendar or Outlook, kept up to date. The link
-      is private: anyone who has it can see your activities.
-    </p>
-    <div v-if="!user.calendarUrls || problem" :class="$style.connectLine">
-      <div>{{ user.calendarUrls ? 'Reauthorise:' : 'Create calendar link:' }}</div>
-      <button ref="connectButton" type="button" :class="$style.connect" @click="connect">
-        <img src="@/assets/connect-to-strava.svg" alt="Connect with Strava" />
-        <ErrorTooltip :errorMessage="connectError" @dismiss="dismissConnectError" />
-      </button>
-    </div>
-  </div>
-  <template v-if="user.calendarUrls">
-    <div :class="$style.action">
-      <UIButton icon="calendar_today" @click="subscribe(user.calendarUrls.webcal)">
-        Subscribe in a calendar app
-      </UIButton>
-    </div>
-    <div :class="$style.flexLine">
-      <label :class="$style.address">
-        <span>Or add it by address:</span>
-        <UITextField
-          :modelValue="user.calendarUrls.https"
-          readonly
-          @focusin="(event: FocusEvent) => (event.target as HTMLInputElement).select()"
-        />
-      </label>
-      <UIButton :loadingDelay="100" @click="copy(user.calendarUrls.https)">
-        <UIMultiText :selected="copied ? 'copied' : 'copy'" aria-live="polite">
-          <template #copy>
-            <UILabelledIcon icon="content_copy">Copy</UILabelledIcon>
-          </template>
-          <template #copied>
-            <UILabelledIcon icon="check">Copied</UILabelledIcon>
-          </template>
-        </UIMultiText>
-      </UIButton>
-    </div>
-    <div v-if="!problem" :class="[$style.optionLine, $style.checkOption]">
-      <label :class="!user.calendarStatus?.privateAllowed && $style.disabled">
-        <input
-          ref="privateCheckbox"
-          type="checkbox"
-          :checked="includesPrivate"
-          :disabled="!user.calendarStatus?.privateAllowed"
-          @change="togglePrivate"
-        />
-        <span>Include private activities</span>
-        <ErrorTooltip :errorMessage="privateError" @dismiss="dismissPrivateError" />
-      </label>
-      <div v-if="user.calendarStatus?.privateAllowed" :class="$style.hint">
-        Anyone with the link can see them.
-      </div>
-      <div v-else :class="$style.hint">
-        The calendar isn't authorised to view your private activities.
-        <button ref="allowPrivateLink" type="button" :class="$style.link" @click="allowPrivate">
-          Authorise on Strava
-          <ErrorTooltip :errorMessage="allowPrivateError" @dismiss="dismissAllowPrivateError" />
+  <div :class="$style.rows">
+    <div :class="[$style.intro, problem && $style.problem]">
+      <p v-if="problem === 'stopped'">
+        This calendar link has stopped updating, as Strava no longer accepts its login.
+      </p>
+      <p v-else-if="problem === 'not-allowed'">
+        This calendar link is not updating, as it is not authorised to view your activities.
+      </p>
+      <p v-else-if="user.calendarUrls">
+        Your activities are available as a calendar. Calendar apps check for new ones anywhere from
+        every few hours to once a day.
+        <template v-if="lastChecked">Last loaded {{ timeAgo(lastChecked) }}.</template>
+        <template v-else>No calendar app has loaded it yet.</template>
+      </p>
+      <p v-else>
+        See your activities in Apple Calendar, Google Calendar or Outlook, kept up to date. The link
+        is private: anyone who has it can see your activities.
+      </p>
+      <div v-if="!user.calendarUrls || problem" :class="$style.connectLine">
+        <div>{{ user.calendarUrls ? 'Reauthorise:' : 'Create calendar link:' }}</div>
+        <button ref="connectButton" type="button" :class="$style.connect" @click="connect">
+          <img src="@/assets/connect-to-strava.svg" alt="Connect with Strava" />
+          <ErrorTooltip :errorMessage="connectError" @dismiss="dismissConnectError" />
         </button>
       </div>
     </div>
-    <div :class="$style.deleteLine">
-      <div>Deleting the link stops every calendar subscribed to it.</div>
-      <UIButton danger @click="confirmDelete(true)">Delete link</UIButton>
-    </div>
-  </template>
+    <template v-if="user.calendarUrls">
+      <div :class="$style.action">
+        <UIButton icon="calendar_today" @click="subscribe(user.calendarUrls.webcal)">
+          Subscribe in a calendar app
+        </UIButton>
+      </div>
+      <div :class="$style.flexLine">
+        <label :class="$style.address">
+          <span>Or add it by address:</span>
+          <UITextField
+            :modelValue="user.calendarUrls.https"
+            readonly
+            @focusin="(event: FocusEvent) => (event.target as HTMLInputElement).select()"
+          />
+        </label>
+        <UIButton :loadingDelay="100" @click="copy(user.calendarUrls.https)">
+          <UIMultiText :selected="copied ? 'copied' : 'copy'" aria-live="polite">
+            <template #copy>
+              <UILabelledIcon icon="content_copy">Copy</UILabelledIcon>
+            </template>
+            <template #copied>
+              <UILabelledIcon icon="check">Copied</UILabelledIcon>
+            </template>
+          </UIMultiText>
+        </UIButton>
+      </div>
+      <div v-if="!problem">
+        <label ref="rangeControl" :class="$style.rangeRow">
+          <span>Activities from:</span>
+          <UIDropdown v-model="range" :options="rangeOptions" />
+          <ErrorTooltip :errorMessage="rangeError" @dismiss="dismissRangeError" />
+        </label>
+        <div :class="$style.hint">
+          Older activities disappear from the calendar after the time limit.
+        </div>
+      </div>
+      <div v-if="!problem" :class="$style.checkOption">
+        <label :class="!user.calendarStatus?.privateAllowed && $style.disabled">
+          <input
+            ref="privateCheckbox"
+            type="checkbox"
+            :checked="includesPrivate"
+            :disabled="!user.calendarStatus?.privateAllowed"
+            @change="togglePrivate"
+          />
+          <span>Include private activities</span>
+          <ErrorTooltip :errorMessage="privateError" @dismiss="dismissPrivateError" />
+        </label>
+        <div v-if="user.calendarStatus?.privateAllowed" :class="$style.hint">
+          Anyone with the link can see them.
+        </div>
+        <div v-else :class="$style.hint">
+          The calendar isn't authorised to view your private activities.
+          <button ref="allowPrivateLink" type="button" :class="$style.link" @click="allowPrivate">
+            Authorise on Strava
+            <ErrorTooltip :errorMessage="allowPrivateError" @dismiss="dismissAllowPrivateError" />
+          </button>
+        </div>
+      </div>
+      <div :class="$style.deleteLine">
+        <div>Deleting the link stops every calendar subscribed to it.</div>
+        <UIButton danger @click="confirmDelete(true)">Delete link</UIButton>
+      </div>
+    </template>
+  </div>
   <UIModal v-model="confirmingDelete" heading="Delete this calendar link?">
     <p>
       Calendars subscribed to it will stop updating. You can create a new link at any time, at a new
@@ -229,16 +282,24 @@ async function copy(url: string) {
   }
 }
 
+// Rows a rem apart. Those with controls take back the controls' own margin, so that the gaps are
+// between what can be seen.
+.rows {
+  margin-block: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.intro > p {
+  margin: 0;
+}
+
 // As the error tooltips: the message, then the button that fixes it
 .problem {
-  margin-block: 1rem;
   padding: 0.75rem;
   border-radius: var(--control-border-radius);
   background: var(--background-error);
-
-  > p {
-    margin-block-start: 0;
-  }
 
   > .connectLine {
     margin-block-start: 0.5rem;
@@ -247,8 +308,7 @@ async function copy(url: string) {
 
 // The sentence, then the picture at the end, which has no margin to take back
 .connectLine {
-  // The last row, unless the link's own rows follow, which have margins of their own
-  margin-block: 1rem 0;
+  margin-block-start: 1rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -258,6 +318,7 @@ async function copy(url: string) {
 
 // As the user settings' rows: the sentence, then its button at the end
 .deleteLine {
+  margin-block: -0.5rem;
   margin-inline-end: -0.5rem;
   display: flex;
   align-items: center;
@@ -266,10 +327,6 @@ async function copy(url: string) {
   > button {
     margin-inline-start: auto;
   }
-}
-
-.optionLine {
-  margin-block: 1rem;
 }
 
 // The checkbox in its own column, so the hint lines up with the label's text
@@ -294,6 +351,16 @@ async function copy(url: string) {
   > .hint {
     grid-column: 2;
   }
+}
+
+// The label, then the choices, which bring their own margin
+.rangeRow {
+  margin-block: -0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-inline-end: -0.5rem;
+  column-gap: 0;
 }
 
 // A button that reads as a link, in the middle of a sentence
@@ -321,13 +388,13 @@ async function copy(url: string) {
 }
 
 .action {
-  margin-inline: -0.5rem;
-  margin-block: 1rem;
+  margin: -0.5rem;
 }
 
 // Takes back the controls' own margin, so they line up with the text on both sides
+// Its label at the top, so only the controls' margin below is taken back
 .flexLine {
-  margin-inline: -0.5rem;
+  margin: 0 -0.5rem -0.5rem;
   display: flex;
   flex-wrap: wrap;
   align-items: end;

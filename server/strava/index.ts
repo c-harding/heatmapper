@@ -6,7 +6,7 @@ import {
 } from '@strava-heatmapper/shared/interfaces';
 
 import { type DetailedGear, type SummaryActivity, type SummaryRoute } from './model';
-import RawStravaApi, { type SessionType } from './raw-api';
+import RawStravaApi, { type CalendarOptions, type SessionType } from './raw-api';
 
 export class Strava {
   private rawApi: RawStravaApi;
@@ -133,12 +133,12 @@ export class Strava {
     return RawStravaApi.isDeauthorised(domain, athlete);
   }
 
-  calendarOptions(): Promise<{ problem?: CalendarProblem; includePrivate: boolean }> {
+  calendarOptions(): Promise<CalendarOptions & { problem?: CalendarProblem }> {
     return this.rawApi.calendarOptions();
   }
 
-  setCalendarIncludePrivate(includePrivate: boolean): Promise<void> {
-    return this.rawApi.setCalendarIncludePrivate(includePrivate);
+  setCalendarOptions(options: Partial<CalendarOptions>): Promise<void> {
+    return this.rawApi.setCalendarOptions(options);
   }
 
   recordCalendarFetch(error?: unknown): Promise<CalendarProblem | undefined> {
