@@ -32,6 +32,7 @@ The link is an `.ics` address with a secret token, served at `/calendar/<token>.
 It has its own Strava login, which only asks for activities, so it keeps working after the browser signs out.
 Each request for it fetches the whole history from Strava, so it suggests that calendar apps check every six hours, though each app picks its own interval.
 Deleting the link in Settings, signing out everywhere, or revoking the app's access in Strava ends it.
+Settings shows when a calendar app last fetched it, and if Strava stops accepting its login, says so and offers to reauthorise it.
 
 ## Project layout
 

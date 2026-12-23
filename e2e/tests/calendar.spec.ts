@@ -1,5 +1,5 @@
 import { type BrowserContext, type Page } from '@playwright/test';
-import { access, readFile, rm } from 'fs/promises';
+import { access, readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 
 import { CLIENT_URL, SESSIONS_DIR } from '../env';
@@ -9,6 +9,7 @@ import {
   failMock,
   logIn,
   loginPrompt,
+  mockRequests,
   openConsent,
   readSession,
   type Session,
@@ -211,11 +212,18 @@ test.describe('with a link', () => {
   });
 });
 
+/** The file of the calendar's own session, named in its address */
+function calendarSessionFile(address: string): string {
+  const token = /\/calendar\/([0-9a-f-]+)\.ics$/.exec(address)![1];
+  return join(SESSIONS_DIR, `${token}.json`);
+}
+
 /** The calendar's own session, named in its address */
 async function calendarSession(address: string): Promise<Session> {
-  const token = /\/calendar\/([0-9a-f-]+)\.ics$/.exec(address)![1];
-  return JSON.parse(await readFile(join(SESSIONS_DIR, `${token}.json`), 'utf-8')) as Session;
+  return JSON.parse(await readFile(calendarSessionFile(address), 'utf-8')) as Session;
 }
+
+const addressField = (page: Page) => settings(page).getByLabel('Or add it by address:');
 
 /** The browser session's token, from its cookie */
 const cookieToken = async (context: BrowserContext) =>
@@ -305,6 +313,14 @@ test.describe('the feed', () => {
     expect((await page.request.get(browser)).status()).toBe(404);
   });
 
+  test('should show when a calendar app last fetched it', async ({ page }) => {
+    await expect(settings(page)).toContainText('No calendar app has loaded it yet.');
+    expect((await page.request.get(address)).status()).toBe(200);
+
+    await reopenSettings(page);
+    await expect(settings(page)).toContainText('Last loaded just now.');
+  });
+
   test('should return 503 when Strava fails', async ({ page }) => {
     const { stravaAccessToken } = await calendarSession(address);
     expect(stravaAccessToken).toBeTruthy();
@@ -314,5 +330,64 @@ test.describe('the feed', () => {
     } finally {
       await clearMockFailures({ token: stravaAccessToken });
     }
+  });
+});
+
+test.describe('a link that does not work', () => {
+  let address: string;
+
+  /** Reauthorises the link, and checks that it works again at the same address */
+  async function reauthorise(page: Page) {
+    await logIn(page, { prompt: createButton(page) });
+    await expect(settings(page)).toContainText('Your activities are available as a calendar.');
+    await expect(addressField(page)).toHaveValue(address);
+    expect((await page.request.get(address)).status()).toBe(200);
+  }
+
+  test('should report a refused login until reauthorised', async ({ page }) => {
+    await createLink(page);
+    address = await addressField(page).inputValue();
+    const session = await calendarSession(address);
+    await writeFile(
+      calendarSessionFile(address),
+      JSON.stringify({
+        ...session,
+        stravaRefreshToken: 'revoked',
+        stravaAccessToken: undefined,
+        stravaExpiry: 0,
+      }),
+    );
+
+    expect((await page.request.get(address)).status()).toBe(403);
+    // Known to be refused, so Strava is not asked again
+    const since = new Date();
+    expect((await page.request.get(address)).status()).toBe(403);
+    expect(await mockRequests(since, '/oauth/token')).toHaveLength(0);
+
+    await reopenSettings(page);
+    await expect(settings(page)).toContainText('This calendar link has stopped updating');
+    await reauthorise(page);
+  });
+
+  test('should report a lost session until reauthorised', async ({ page }) => {
+    await createLink(page);
+    address = await addressField(page).inputValue();
+    await rm(calendarSessionFile(address));
+
+    await reopenSettings(page);
+    await expect(settings(page)).toContainText('This calendar link has stopped updating');
+    await reauthorise(page);
+  });
+
+  test('should report missing access to activities until reauthorised', async ({ page }) => {
+    await logIn(page, {
+      prompt: createButton(page),
+      untick: ['activity:read', 'activity:read_all'],
+    });
+    await expect(settings(page)).toContainText('This calendar link is not updating');
+    address = await addressField(page).inputValue();
+    expect((await page.request.get(address)).status()).toBe(403);
+
+    await reauthorise(page);
   });
 });

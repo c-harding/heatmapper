@@ -12,9 +12,20 @@ export interface CalendarUrls {
   webcal: string;
 }
 
+/** Why a calendar link has stopped updating: Strava does not allow its activities, or its login has gone */
+export type CalendarProblem = 'not-allowed' | 'stopped';
+
+/** How a calendar link is faring */
+export interface CalendarStatus {
+  problem?: CalendarProblem;
+  /** When a calendar app last fetched it, as an ISO time */
+  lastChecked?: string;
+}
+
 export default interface UserInfo extends BaseUser {
   sessionCount: number;
   calendarUrls?: CalendarUrls;
+  calendarStatus?: CalendarStatus;
 }
 
 export interface UserCache extends BaseUser {

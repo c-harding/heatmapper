@@ -5,7 +5,7 @@ import {
   STRAVA_CLIENT_ID as stravaClientId,
   STRAVA_CLIENT_SECRET as stravaClientSecret,
 } from '@strava-heatmapper/shared/config/dotenv';
-import { type UserCache } from '@strava-heatmapper/shared/interfaces';
+import { type CalendarProblem, type CalendarStatus, type UserCache } from '@strava-heatmapper/shared/interfaces';
 import { readFile } from 'fs/promises';
 import fetch, { AbortError, type Response } from 'node-fetch';
 import { join } from 'path';
@@ -52,7 +52,19 @@ interface Cache {
   stravaExpiry?: number;
   stravaScope?: string[];
   sessionType?: SessionType;
+  /** For a calendar: when a calendar app last fetched it */
+  calendarLastChecked?: string;
+  /** For a calendar: why Strava last refused it, until it logs in again */
+  calendarProblem?: CalendarProblem;
 }
+
+/** Whether a login's scopes let it see activities */
+const allowsActivities = (scope: string[]) => scope.includes('activity:read') || scope.includes('activity:read_all');
+
+/** Whether Strava refused a refresh token, rather than failing to answer or refusing this app */
+export const isRefusedRefresh = (e: unknown) =>
+  // Not a 400/401 alone: Strava also answers 401 when this app's own credentials are wrong
+  e instanceof StravaError && e.errors.some((error) => error.resource === 'RefreshToken');
 
 /** A reply from Strava that is not a success */
 export class StravaError extends Error {
@@ -216,20 +228,22 @@ export default class RawStravaApi {
     if (athlete.id_str !== this.calendarAthlete) {
       throw new WrongAthlete('Signed in to Strava as another athlete');
     }
-    await updateFile<Cache>(
-      sessionCacheFile(this.token),
-      {
-        stravaAthlete: athlete.id_str,
-        stravaScope: scope?.split(','),
-        stravaAccessToken: data.access_token,
-        stravaRefreshToken: data.refresh_token,
-        stravaExpiry: data.expires_at,
-        sessionType: SessionType.CALENDAR,
-      },
-      () => undefined,
-    );
+    const cache: Cache = {
+      stravaAthlete: athlete.id_str,
+      stravaScope: scope?.split(','),
+      stravaAccessToken: data.access_token,
+      stravaRefreshToken: data.refresh_token,
+      stravaExpiry: data.expires_at,
+      sessionType: SessionType.CALENDAR,
+    };
+    // A calendar logging in again drops the problem it logged in again for
+    await updateFile<Cache>(sessionCacheFile(this.token), cache, (old) => ({
+      ...cache,
+      calendarLastChecked: old.calendarLastChecked,
+    }));
     let claimed = false;
     await updateFile<Partial<UserCache>>(userCacheFile(athlete.id_str), undefined, (user) => {
+      if (user.calendarSession === this.token) claimed = true;
       if (user.calendarSession) return user;
       claimed = true;
       return { ...user, calendarSession: this.token };
@@ -378,10 +392,8 @@ export default class RawStravaApi {
         await new RawStravaApi(domain, token, null, undefined, sessionType).refreshTokens();
         return false;
       } catch (e) {
-        // Not a 400/401 alone: Strava also answers 401 when this app's own credentials are wrong
-        const refused = e instanceof StravaError && e.errors.some((error) => error.resource === 'RefreshToken');
         // A session whose file is gone cannot be asked about, but another may
-        if (!refused && !(e instanceof LoginError)) throw e;
+        if (!isRefusedRefresh(e) && !(e instanceof LoginError)) throw e;
       }
     }
     return true;
@@ -442,13 +454,14 @@ export default class RawStravaApi {
     let data: Response;
     try {
       data = await this.rawStravaAPI(await this.interpolateEndpoint(endpoint), query);
-      if (data.status === 401) {
+      // Without a way to log in, as for a calendar, Strava's refusal is the answer
+      if (data.status === 401 && this.loginCallback) {
         data = await this.retryStravaAPI(endpoint, query);
       }
     } catch (e) {
       // A refresh Strava refuses needs a login, as a missing session does
       const refused = e instanceof StravaError && (e.status === 400 || e.status === 401);
-      if (e instanceof NeedsLogin || refused) {
+      if ((e instanceof NeedsLogin || refused) && this.loginCallback) {
         data = await this.retryStravaAPI(endpoint, query);
       } else throw e;
     }
@@ -471,17 +484,18 @@ export default class RawStravaApi {
   /**
    * Gives this browser session's athlete a calendar session, or returns the one they have. A new
    * one logs in to Strava on its own, through this request, so that it never shares this session's
-   * tokens: this asks for that login and, as a login does, never returns.
+   * tokens: this asks for that login and, as a login does, never returns. One that has stopped
+   * working logs in again in the same way, keeping its address.
    */
   async createCalendar(): Promise<string> {
     if (this.sessionType !== SessionType.DEFAULT) throw new InvalidLogin('Only a browser can create a calendar');
     const { stravaAthlete } = await this.loadCache();
     const existing = await this.getCalendar();
-    if (existing) return existing;
+    if (existing && !(await RawStravaApi.calendarStatus(existing)).problem) return existing;
 
     const calendar = new RawStravaApi(
       this.domain,
-      undefined,
+      existing,
       this.loginCallback,
       this.abortSignal,
       SessionType.CALENDAR,
@@ -490,6 +504,45 @@ export default class RawStravaApi {
     await calendar.getAccessTokenFromBrowser();
     // Reached only once the login has failed, after its request was answered
     throw new CannotLogin('The calendar could not log in');
+  }
+
+  /**
+   * How a calendar session is faring, from its file alone: one whose file or refresh token has
+   * gone has stopped, and one whose login does not allow activities is not allowed
+   */
+  static async calendarStatus(calendarSession: string): Promise<CalendarStatus> {
+    let cache: Partial<Cache>;
+    try {
+      cache = JSON.parse(await readFile(sessionCacheFile(calendarSession), 'utf-8'));
+    } catch {
+      return { problem: 'stopped' };
+    }
+    const problem =
+      cache.calendarProblem ??
+      (!cache.stravaRefreshToken
+        ? 'stopped'
+        : cache.stravaScope && !allowsActivities(cache.stravaScope)
+          ? 'not-allowed'
+          : undefined);
+    return { problem, lastChecked: cache.calendarLastChecked };
+  }
+
+  /** Why Strava refused this calendar, when it last did, until it logs in again */
+  async recordedCalendarProblem(): Promise<CalendarProblem | undefined> {
+    return (await this.loadCache()).calendarProblem;
+  }
+
+  /**
+   * Notes how a calendar app's fetch went: when it worked, or why Strava refused it, if it did.
+   * Returns the problem noted, if any.
+   */
+  async recordCalendarFetch(error?: unknown): Promise<CalendarProblem | undefined> {
+    const problem = error === undefined ? undefined : calendarProblemOf(error);
+    if (error !== undefined && !problem) return undefined;
+    await updateFile<Cache>(sessionCacheFile(this.token), undefined, (cache) =>
+      problem ? { ...cache, calendarProblem: problem } : { ...cache, calendarLastChecked: new Date().toISOString() },
+    );
+    return problem;
   }
 
   /** Deletes the athlete's calendar session, if they have one */
@@ -504,4 +557,11 @@ export default class RawStravaApi {
     });
     if (calendarToken) await deleteFile(sessionCacheFile(calendarToken));
   }
+}
+
+/** Why Strava's refusal means a calendar has stopped working for good, if it does */
+function calendarProblemOf(e: unknown): CalendarProblem | undefined {
+  if (isRefusedRefresh(e)) return 'stopped';
+  if (!(e instanceof StravaError) || (e.status !== 401 && e.status !== 403)) return undefined;
+  return e.errors.some((error) => error.field === 'activity:read_permission') ? 'not-allowed' : 'stopped';
 }
