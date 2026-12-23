@@ -286,7 +286,7 @@ export default function mockStravaRouter(): express.Router {
     '/athletes/:id/routes',
     delayed(MOCK_PAGE_DELAY_MS, (req, res) => {
       const scopes: string[] = res.locals.scopes;
-      const routes = Number(req.params.id) === ATHLETE.id ? allRoutes() : [];
+      const routes = req.params.id === ATHLETE.id_str ? allRoutes() : [];
       res.json(page(scopes.includes('read_all') ? routes : routes.filter((route) => !route.private), req.query));
     }),
   );

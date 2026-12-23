@@ -51,6 +51,7 @@ const DEVICES = ['Garmin Edge 530', 'Garmin Forerunner 255', 'Wahoo ELEMNT BOLT'
 
 export const ATHLETE: SummaryAthlete = {
   id: 1,
+  id_str: '1',
   resource_state: 2,
   firstname: 'Mock',
   lastname: 'Athlete',

@@ -17,7 +17,7 @@ import { type SummaryAthlete } from './model';
 import { addCallback } from './token';
 
 const sessionCacheFile = (token: string) => join(SESSIONS_DIR, `${token}.json`);
-const userCacheFile = (userId: number) => join(SESSIONS_DIR, `user-${userId}.json`);
+const userCacheFile = (userId: string) => join(SESSIONS_DIR, `user-${userId}.json`);
 
 /** How long before its expiry an access token is replaced, so that one sent can't expire on the way */
 const EXPIRY_MARGIN = 5 * 60;
@@ -42,7 +42,7 @@ function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> 
 
 interface Cache {
   stravaRefreshToken: string;
-  stravaAthlete: number;
+  stravaAthlete: string;
   stravaAccessToken?: string;
   stravaExpiry?: number;
   stravaScope?: string[];
@@ -162,7 +162,7 @@ export default class RawStravaApi {
         sessionCacheFile(this.token),
         () => {
           if (!athlete) throw new Error('Did not receive Athlete ID on first login');
-          return { stravaAthlete: athlete.id };
+          return { stravaAthlete: athlete.id_str };
         },
         (oldCache): Cache => ({
           ...oldCache,
@@ -173,7 +173,7 @@ export default class RawStravaApi {
         }),
       ),
       athlete &&
-        updateFile<Partial<UserCache>, UserCache>(userCacheFile(athlete.id), {}, (oldUser) =>
+        updateFile<Partial<UserCache>, UserCache>(userCacheFile(athlete.id_str), {}, (oldUser) =>
           this.athleteToUser(athlete, oldUser.sessions),
         ),
     ]);
@@ -181,7 +181,7 @@ export default class RawStravaApi {
     return data.access_token;
   }
 
-  async getUserId(): Promise<number> {
+  async getUserId(): Promise<string> {
     let cache: Cache;
     try {
       cache = await this.loadCache();
@@ -211,14 +211,14 @@ export default class RawStravaApi {
     }
 
     const athlete = await this.get<SummaryAthlete>('/athlete');
-    return await updateFile<Partial<UserCache>, UserCache>(userCacheFile(athlete.id), {}, (oldUser) =>
+    return await updateFile<Partial<UserCache>, UserCache>(userCacheFile(athlete.id_str), {}, (oldUser) =>
       this.athleteToUser(athlete, oldUser.sessions),
     );
   }
 
   private athleteToUser(athlete: SummaryAthlete, existingSessions?: string[]) {
     return {
-      id: athlete.id,
+      id: athlete.id_str,
       firstName: athlete.firstname,
       lastName: athlete.lastname,
       image62: athlete.profile_medium,
@@ -279,7 +279,7 @@ export default class RawStravaApi {
    * Whether Strava confirms it has withdrawn this app's access for an athlete, by refreshing one of
    * their sessions: a webhook event alone can be forged. Throws if Strava cannot be asked.
    */
-  static async isDeauthorised(domain: string, athlete: number): Promise<boolean> {
+  static async isDeauthorised(domain: string, athlete: string): Promise<boolean> {
     let user: UserCache;
     try {
       user = JSON.parse(await readFile(userCacheFile(athlete), 'utf-8'));
@@ -303,7 +303,7 @@ export default class RawStravaApi {
     return true;
   }
 
-  async logoutGlobal(athlete?: number) {
+  async logoutGlobal(athlete?: string) {
     try {
       const atheleteId = athlete || (await this.loadCache()).stravaAthlete;
       const user = await deleteFile<UserCache>(userCacheFile(atheleteId), true);

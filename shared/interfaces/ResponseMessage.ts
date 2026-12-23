@@ -7,7 +7,7 @@ export type MapItemType = 'activities' | 'routes';
 interface HandshakeMessage {
   type: 'handshake';
   version: number;
-  user: number;
+  user: string;
 }
 interface ActivitiesMessage {
   type: 'activities';

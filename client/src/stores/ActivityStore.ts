@@ -562,7 +562,7 @@ export const useActivityStore = defineStore('activity', () => {
       async (pending) => {
         const { version, user } = await getStoreMeta();
         // Nothing cached, as on a first visit, whose login then carries on into its load
-        if (!pending || user === -1) return;
+        if (!pending || !user) return;
         // Not cancelling the load that asked: the server would stop waiting for its login. Its
         // ranges are recorded as it stores them, so the next load fills in the rest.
         allActivities.value = [];

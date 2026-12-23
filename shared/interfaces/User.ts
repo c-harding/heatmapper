@@ -1,5 +1,5 @@
 interface BaseUser {
-  id: number;
+  id: string;
   firstName: string;
   lastName: string;
   image62?: string;

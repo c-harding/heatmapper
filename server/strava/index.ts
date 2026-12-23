@@ -37,7 +37,7 @@ export class Strava {
     return userCacheToUserInfo(await this.rawApi.getUserCache());
   }
 
-  async getUserId(): Promise<number> {
+  async getUserId(): Promise<string> {
     return this.rawApi.getUserId();
   }
 
@@ -99,13 +99,13 @@ export class Strava {
     return await this.rawApi.get(`/activities/${id}`);
   }
 
-  static isDeauthorised(domain: string, athlete: number): Promise<boolean> {
+  static isDeauthorised(domain: string, athlete: string): Promise<boolean> {
     return RawStravaApi.isDeauthorised(domain, athlete);
   }
 
   async logout(global?: boolean);
-  async logout(global: true, athlete: number);
-  async logout(global = false, athlete?: number) {
+  async logout(global: true, athlete: string);
+  async logout(global = false, athlete?: string) {
     if (global) {
       await this.rawApi.logoutGlobal(athlete);
     } else {

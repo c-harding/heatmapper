@@ -89,7 +89,8 @@ export interface SummaryRoute {
 }
 
 export interface SummaryAthlete {
-  /** The unique identifier of the athlete */ id: number;
+  /** The unique identifier of the athlete @deprecated */ id: number;
+  /** The unique identifier of the athlete in string format */ id_str: string;
   /** Resource state, indicates level of detail. Possible values: 1 -> "meta", 2 -> "summary", 3 -> "detail" */ resource_state:
     | 1
     | 2

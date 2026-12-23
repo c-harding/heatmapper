@@ -12,11 +12,12 @@ import { type WebhookRelay } from './webhook-relay';
  * or changes that require a full re-download of user data.
  *
  * Change log:
+ * - 8: The user in the handshake is a string.
  * - 7: Added isPrivate to all items, isCommute to activities.
  * - 6: Added isBike to gear.
  * - 5: Added device field to activities to comply with Garmin Connect rules.
  */
-const MODEL_VERSION = 7;
+const MODEL_VERSION = 8;
 
 export default function apiRouter(domain: string, wsInstance: ws.Instance, relay: WebhookRelay): express.Router {
   const router = express.Router() as ws.Router;

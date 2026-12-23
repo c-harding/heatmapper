@@ -84,11 +84,11 @@ export class HookHandler {
 
   private handle(body: HookUpdate) {
     if (body?.object_type === 'athlete' && body.updates?.authorized === 'false') {
-      this.deauthorise(body.object_id).catch((e) => console.error('Could not handle a deauthorisation:', e));
+      this.deauthorise(String(body.object_id)).catch((e) => console.error('Could not handle a deauthorisation:', e));
     }
   }
 
-  private async deauthorise(athlete: number) {
+  private async deauthorise(athlete: string) {
     if (!(await Strava.isDeauthorised(this.domain, athlete))) {
       console.warn(`Ignored a deauthorisation of athlete ${athlete} that Strava does not confirm`);
       return;

@@ -56,7 +56,7 @@ function readStoredJson<T>(key: string, read: (value: unknown) => T): T | undefi
 
 export interface StoreMeta {
   version: number;
-  user: number;
+  user: string;
 }
 
 export interface ActivityStore {
@@ -162,7 +162,7 @@ export async function getStoreMeta(): Promise<StoreMeta> {
   }
   return {
     version: typeof cache?.version === 'number' ? cache.version : 0,
-    user: typeof cache?.user === 'number' ? cache.user : -1,
+    user: typeof cache?.user === 'string' ? cache.user : '',
   };
 }
 
@@ -185,7 +185,7 @@ export async function getRouteStore(): Promise<RouteStore> {
   };
 }
 
-export async function resetStore(version: number, user: number) {
+export async function resetStore(version: number, user: string) {
   try {
     // Remove legacy localStorage items
     localStorage.removeItem('activities');
