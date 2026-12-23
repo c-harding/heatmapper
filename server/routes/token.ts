@@ -1,17 +1,27 @@
 import { type RequestHandler } from 'express';
-import { createReadStream } from 'fs';
 
 import { tokenExchange, validTokenCallback } from '../strava/token';
+import { loginFailure, sendLoginPage, unexpected } from './login-page';
 
 export const getToken: RequestHandler = async (req, res) => {
-  let code: number, html: string;
+  if (req.query.error === 'access_denied') {
+    sendLoginPage(res, 'cancelled');
+    return;
+  }
+  if (!validTokenCallback(req.query)) {
+    sendLoginPage(res, 'failed');
+    return;
+  }
   try {
     // The page tells the app the login worked, so is only sent once the session is saved
-    const successful = validTokenCallback(req.query) && (await tokenExchange(req.query));
-    [code, html] = successful ? [200, 'static/auth.html'] : [400, 'static/auth-error.html'];
-  } catch {
-    [code, html] = [500, 'static/auth-error.html'];
+    await tokenExchange(req.query);
+    sendLoginPage(res, 'logged-in');
+  } catch (e) {
+    if (unexpected(e)) {
+      console.error('Could not complete a login:', e);
+      sendLoginPage(res, 'failed', 500);
+    } else {
+      sendLoginPage(res, loginFailure(e));
+    }
   }
-  res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8' });
-  createReadStream(html).pipe(res);
 };

@@ -4,7 +4,12 @@ import { ref } from 'vue';
 export type ContinueLogin = (keepSignedIn: boolean) => void;
 
 /** What asked for a login: each can only prove its own login has gone through */
-export type LoginOrigin = 'user' | 'socket' | 'calendar';
+export type LoginOrigin = 'user' | 'socket';
+
+/** Opens the window that logins go through, as only a click may */
+export function openLoginWindow(url: string): Window | null {
+  return window.open(url, 'menubar=false,toolbar=false,width=300, height=300');
+}
 
 /** The token in the login cookie, if there is one */
 export function cookieToken(): string | undefined {
@@ -82,7 +87,7 @@ export const useContinueLoginStore = defineStore('continueLogin', () => {
         messageHandlers.set(token, messageHandler);
         window.addEventListener('message', messageHandler);
       }
-      window.open(location, 'menubar=false,toolbar=false,width=300, height=300');
+      openLoginWindow(location);
     };
 
     return new Promise<string>((resolve) => {

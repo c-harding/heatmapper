@@ -11,7 +11,7 @@ import fetch, { AbortError, type Response } from 'node-fetch';
 import { join } from 'path';
 import { v4 as uuid, validate as validateUUID } from 'uuid';
 
-import LoginError, { CannotLogin, InvalidLogin, NeedsLogin } from '../login-error';
+import LoginError, { CannotLogin, InvalidLogin, NeedsLogin, WrongAthlete } from '../login-error';
 import { deleteFile, updateFile } from './file';
 import { type SummaryAthlete } from './model';
 import { addCallback } from './token';
@@ -90,6 +90,8 @@ export default class RawStravaApi {
     private readonly loginCallback: ((token: string, url: string) => Promise<boolean>) | null,
     private readonly abortSignal?: AbortSignal,
     private readonly sessionType = SessionType.DEFAULT,
+    /** For a calendar's login: the athlete whose calendar it is, as only they may sign in */
+    private readonly calendarAthlete?: string,
   ) {
     this.token = requestToken && validateUUID(requestToken) ? requestToken : uuid();
   }
@@ -166,6 +168,10 @@ export default class RawStravaApi {
     };
 
     const athlete = data.athlete;
+    if (athlete && this.sessionType === SessionType.CALENDAR) {
+      await this.saveCalendarLogin(athlete, data, scope);
+      return data.access_token;
+    }
     let previousAthlete: string | undefined;
 
     await Promise.all([
@@ -196,6 +202,39 @@ export default class RawStravaApi {
     if (previousAthlete !== undefined) await this.leaveUser(previousAthlete);
 
     return data.access_token;
+  }
+
+  /**
+   * Saves a calendar's own login and makes it the athlete's calendar, unless another login has
+   * filled that slot since, which then serves in its place
+   */
+  private async saveCalendarLogin(
+    athlete: SummaryAthlete,
+    data: { access_token: string; refresh_token: string; expires_at: number },
+    scope: string | undefined,
+  ) {
+    if (athlete.id_str !== this.calendarAthlete) {
+      throw new WrongAthlete('Signed in to Strava as another athlete');
+    }
+    await updateFile<Cache>(
+      sessionCacheFile(this.token),
+      {
+        stravaAthlete: athlete.id_str,
+        stravaScope: scope?.split(','),
+        stravaAccessToken: data.access_token,
+        stravaRefreshToken: data.refresh_token,
+        stravaExpiry: data.expires_at,
+        sessionType: SessionType.CALENDAR,
+      },
+      () => undefined,
+    );
+    let claimed = false;
+    await updateFile<Partial<UserCache>>(userCacheFile(athlete.id_str), undefined, (user) => {
+      if (user.calendarSession) return user;
+      claimed = true;
+      return { ...user, calendarSession: this.token };
+    });
+    if (!claimed) await deleteFile(sessionCacheFile(this.token));
   }
 
   /** Takes this session out of an athlete's record, deleting the record once nothing is left in it */
@@ -285,7 +324,12 @@ export default class RawStravaApi {
     });
 
     const redirectUrl = `${this.domain}/api/token`;
-    const scope = ['read_all', 'activity:read', 'activity:read_all'].join(',');
+    // A calendar shows only activities, so its login does not ask for routes (read_all)
+    const scope = [
+      this.sessionType === SessionType.CALENDAR ? 'read' : 'read_all',
+      'activity:read',
+      'activity:read_all',
+    ].join(',');
     const continueAfterLogin = await this.loginCallback(
       this.token,
       `${STRAVA_BROWSER_BASE_URL}/oauth/authorize?client_id=${stravaClientId}&response_type=code&redirect_uri=${redirectUrl}&state=${this.token}&approval_prompt=auto&scope=${scope}`,
@@ -424,48 +468,28 @@ export default class RawStravaApi {
     }
   }
 
-  /** Gives this browser session's athlete a calendar session, or returns the one they have */
+  /**
+   * Gives this browser session's athlete a calendar session, or returns the one they have. A new
+   * one logs in to Strava on its own, through this request, so that it never shares this session's
+   * tokens: this asks for that login and, as a login does, never returns.
+   */
   async createCalendar(): Promise<string> {
     if (this.sessionType !== SessionType.DEFAULT) throw new InvalidLogin('Only a browser can create a calendar');
-    await this.loadCache();
+    const { stravaAthlete } = await this.loadCache();
     const existing = await this.getCalendar();
     if (existing) return existing;
 
-    // Copy only tokens Strava still accepts, freshly refreshed
-    try {
-      await this.refreshTokens();
-    } catch (e) {
-      if (e instanceof StravaError && e.errors.some((error) => error.resource === 'RefreshToken')) {
-        throw new NeedsLogin('Strava no longer accepts this session', { cause: e });
-      }
-      throw e;
-    }
-    const cache = await this.loadCache();
-
-    const calendarToken = uuid();
-    await updateFile<Cache>(
-      sessionCacheFile(calendarToken),
-      {
-        stravaAthlete: cache.stravaAthlete,
-        stravaRefreshToken: cache.stravaRefreshToken,
-        stravaAccessToken: cache.stravaAccessToken,
-        stravaExpiry: cache.stravaExpiry,
-        stravaScope: cache.stravaScope,
-        sessionType: SessionType.CALENDAR,
-      },
-      () => undefined,
+    const calendar = new RawStravaApi(
+      this.domain,
+      undefined,
+      this.loginCallback,
+      this.abortSignal,
+      SessionType.CALENDAR,
+      stravaAthlete,
     );
-
-    // Another request may have filled the slot since it was read
-    let slot = calendarToken;
-    const user = await updateFile<Partial<UserCache>>(userCacheFile(cache.stravaAthlete), undefined, (user) => {
-      if (user.calendarSession) slot = user.calendarSession;
-      else user.calendarSession = calendarToken;
-      return user;
-    });
-    if (!user || slot !== calendarToken) await deleteFile(sessionCacheFile(calendarToken));
-    if (!user) throw new NeedsLogin('No user record for this session');
-    return slot;
+    await calendar.getAccessTokenFromBrowser();
+    // Reached only once the login has failed, after its request was answered
+    throw new CannotLogin('The calendar could not log in');
   }
 
   /** Deletes the athlete's calendar session, if they have one */

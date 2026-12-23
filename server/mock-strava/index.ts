@@ -224,11 +224,12 @@ export default function mockStravaRouter(): express.Router {
     res.status(204).send();
   });
 
-  // A refresh sends its refresh token, and every other request its access token
+  // A login sends its code, a refresh its refresh token, and every other request its access token
   router.use((req, res, next) => {
-    const body = req.body as { refresh_token?: unknown } | undefined;
+    const body = req.body as { code?: unknown; refresh_token?: unknown } | undefined;
     const token =
       req.headers.authorization?.match(/^Bearer\s+(\S+)$/i)?.[1] ??
+      (typeof body?.code === 'string' ? body.code : undefined) ??
       (typeof body?.refresh_token === 'string' ? body.refresh_token : undefined);
     const index = failures.findIndex(
       (failure) => failure.token === token && (!failure.paths || failure.paths.includes(req.path)),
