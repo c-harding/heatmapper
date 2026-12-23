@@ -14,11 +14,24 @@ It is live at https://heatmapper.charding.dev/, and needs a recent browser.
 - **Selection**: pick one item, or several at once, to highlight them on the map and see their stats together.
   Past activities can stay on the map as a background layer.
 - **Map styles**: Natural (with hillshade and contours) and Minimal, each light or dark, as well as Mapbox's own styles, and optional 3D terrain.
+- **Calendar**: every activity as an event in a calendar app, by [subscribing to a link](#calendar).
 
 ### Loading quickly
 
 Activities and routes are kept in the browser, in IndexedDB, so a return visit shows the map straight away and asks Strava only for the time ranges it does not have yet.
 The server streams them over a WebSocket as Strava returns each page, so the map fills in as they arrive rather than all at the end.
+
+### Calendar
+
+You can subscribe to your Strava activities as a calendar.
+Create a link in Settings and enter it into your calendar app, and you will see all your past activities at the date and time that they happened, with new ones appearing when the app next checks, which for some apps is only once a day.
+Each event has the activity's name and sport, start location, times, distance, elevation, pace or speed and heart rate, and a link to it on Strava.
+Private activities are included too if you allow it when connecting to Strava, so keep the link to yourself.
+
+The link is an `.ics` address with a secret token, served at `/calendar/<token>.ics`.
+It has its own Strava login, which only asks for activities, so it keeps working after the browser signs out.
+Each request for it fetches the whole history from Strava, so it suggests that calendar apps check every six hours, though each app picks its own interval.
+Deleting the link in Settings, signing out everywhere, or revoking the app's access in Strava ends it.
 
 ## Project layout
 
