@@ -1,5 +1,7 @@
 import { AbortError } from 'node-fetch';
 
+import { InvalidLogin } from '../login-error';
+
 interface OAuthCallbackResponse {
   code: string;
   state: string;
@@ -85,11 +87,12 @@ export function validTokenCallback(data: Partial<OAuthCallbackResponse>): data i
 
 /**
  * Hand a login to everyone waiting on it, resolving once its code is exchanged and its session
- * saved, so that whoever hears of the login next can use it
+ * saved, so that whoever hears of the login next can use it. Throws if no one is waiting on it, or
+ * the exchange fails.
  */
-export async function tokenExchange(data: OAuthCallbackResponse): Promise<boolean> {
+export async function tokenExchange(data: OAuthCallbackResponse): Promise<void> {
   const waiting = waiters.get(data.state);
-  if (!waiting) return false;
+  if (!waiting) throw new InvalidLogin('No login is waiting for this state');
   waiters.delete(data.state);
 
   // Exchanges the code, so must run once, however many are waiting
@@ -106,10 +109,5 @@ export async function tokenExchange(data: OAuthCallbackResponse): Promise<boolea
     else waiter.resolve(data);
   }
 
-  try {
-    await mapped;
-    return true;
-  } catch {
-    return false;
-  }
+  await mapped;
 }

@@ -1,12 +1,11 @@
 import { type RequestHandler } from 'express';
-import { FetchError } from 'node-fetch';
 
-import { InvalidLogin, NeedsLogin } from '../login-error';
-import { extractRequestToken, requestLogin } from '../request-utils';
+import LoginError from '../login-error';
+import { extractRequestToken } from '../request-utils';
 import { Strava } from '../strava';
-import { StravaError } from '../strava/raw-api';
+import { sendLoginPage } from './login-page';
 
-/** The app's own requests for its calendar link, answered in JSON */
+/** The app's own requests for its calendar link */
 export class CalendarHandler {
   constructor(readonly domain: string) {}
 
@@ -16,27 +15,33 @@ export class CalendarHandler {
     return (await strava.hasToken()) ? strava : undefined;
   }
 
-  /** Creates the link, or keeps the one there is, and gives its addresses */
-  readonly post: RequestHandler = async (req, res) => {
-    const strava = new Strava(this.domain, extractRequestToken(req), requestLogin(res));
+  /**
+   * Opened by the app as the calendar's login window: creates the link by logging in to Strava on
+   * the calendar's behalf, sending the window there, or reports that there is one already
+   */
+  readonly connect: RequestHandler = async (req, res) => {
+    // A page of another site cannot start one, though a link typed in or followed can
+    const site = req.get('sec-fetch-site');
+    if (site && site !== 'same-origin' && site !== 'none') {
+      res.status(403).send('Forbidden');
+      return;
+    }
+    const strava = new Strava(this.domain, extractRequestToken(req), async (_token, url) => {
+      res.redirect(url);
+      return false;
+    });
     try {
       await strava.createCalendar();
-      res.send(await strava.getCalendarUrls());
+      // There is one already: the window tells the app so, as after a login
+      sendLoginPage(res, 'logged-in');
     } catch (e) {
-      if (e instanceof NeedsLogin) {
-        // No session, or one Strava no longer accepts: the login keeps its ID, and the app retries
-        await strava.logIn();
-      } else if (e instanceof InvalidLogin) {
-        res.status(401).send({ type: 'Unauthorized', error: 'Not signed in' });
-      } else if (e instanceof StravaError && e.status === 429) {
-        res.status(503).send({ type: 'Service Unavailable', error: 'Strava is busy' });
-      } else if (e instanceof StravaError) {
-        res.status(502).send({ type: 'Bad Gateway', error: 'Strava answered with an error' });
-      } else if (e instanceof FetchError) {
-        res.status(502).send({ type: 'Bad Gateway', error: 'Strava could not be reached' });
+      // The calendar's login has already been asked for, and came to nothing
+      if (res.headersSent) return;
+      if (e instanceof LoginError) {
+        sendLoginPage(res, 'signed-out');
       } else {
         console.error('Could not create a calendar:', e);
-        res.status(500).send({ type: 'Internal Server Error' });
+        sendLoginPage(res, 'failed', 500);
       }
     }
   };

@@ -5,7 +5,9 @@ import { ref } from 'vue';
 import { useCalendarStore } from '@/stores/CalendarStore';
 import { useResettingRef } from '@/utils/resetting-ref';
 
+import ErrorTooltip from '../tooltip/ErrorTooltip.vue';
 import { TooltipError } from '../tooltip/TooltipError';
+import { useErrorTooltip } from '../tooltip/useErrorTooltip';
 import UIButton from '../ui/UIButton.vue';
 import UILabelledIcon from '../ui/UILabelledIcon.vue';
 import UIModal from '../ui/UIModal.vue';
@@ -24,6 +26,24 @@ function subscribe(url: string) {
 const copied = useResettingRef(false, 2000);
 
 const calendarStore = useCalendarStore();
+
+// A plain button, as UIButton trims its contents to a line of text, which cuts the picture
+const {
+  targetRef: connectButton,
+  errorMessage: connectError,
+  dismissLast: dismissConnectError,
+  showError: showConnectError,
+} = useErrorTooltip();
+
+// Async only after opening the window, which must happen in the click
+async function connect() {
+  try {
+    await calendarStore.connect();
+  } catch (error) {
+    if (!(error instanceof TooltipError)) throw error;
+    showConnectError(error.message, error.timeout);
+  }
+}
 
 const confirmingDelete = ref(false);
 
@@ -87,8 +107,12 @@ async function copy(url: string) {
       See your activities in Apple Calendar, Google Calendar or Outlook, kept up to date. The link
       is private: anyone who has it can see your activities.
     </p>
-    <div :class="$style.action">
-      <UIButton @click="calendarStore.create()">Create calendar link</UIButton>
+    <div :class="$style.connectLine">
+      <div>Create calendar link:</div>
+      <button ref="connectButton" type="button" :class="$style.connect" @click="connect">
+        <img src="@/assets/connect-to-strava.svg" alt="Connect with Strava" />
+        <ErrorTooltip :errorMessage="connectError" @dismiss="dismissConnectError" />
+      </button>
     </div>
   </template>
   <UIModal v-model="confirmingDelete" heading="Delete this calendar link?">
@@ -104,6 +128,29 @@ async function copy(url: string) {
 </template>
 
 <style module lang="scss">
+// The picture as Strava gives it, as in the login prompt
+.connect {
+  all: unset;
+  display: block;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid AccentColor;
+    outline-offset: 2px;
+  }
+}
+
+// The sentence, then the picture at the end, which has no margin to take back
+.connectLine {
+  // The last row, so nothing below it
+  margin-block: 1rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+}
+
 // As the user settings' rows: the sentence, then its button at the end
 .deleteLine {
   margin-inline-end: -0.5rem;

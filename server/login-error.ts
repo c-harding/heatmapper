@@ -15,6 +15,11 @@ export class InvalidLogin extends LoginError {
   }
 }
 
+/** A login to Strava as an athlete other than the one it was for */
+export class WrongAthlete extends InvalidLogin {
+  name = 'WrongAthlete';
+}
+
 export class NeedsLogin extends LoginError {
   readonly status = 401;
   name = 'NeedsLogin';

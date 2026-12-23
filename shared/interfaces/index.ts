@@ -6,6 +6,7 @@ export {
   type UserCache,
   userCacheToUserInfo,
 } from './User';
+export { type LoginFailure, type LoginFailedMessage, LOGIN_FAILURE_SHOWN } from './LoginWindow';
 export type { default as MapItem, MapItemStats, CombinedMapItemStats } from './MapItem';
 export type { default as RequestMessage } from './RequestMessage';
 export type {
