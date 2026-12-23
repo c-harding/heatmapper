@@ -92,14 +92,16 @@ export default function calendarRouter(domain: string): express.Router {
 
     const activities: SummaryActivity[] = [];
     try {
+      const options = await strava.calendarOptions();
       // Strava has refused it before, and will again until it logs in again
-      const known = await strava.recordedCalendarProblem();
-      if (known) {
-        refused(known);
+      if (options.problem) {
+        refused(options.problem);
         return;
       }
       // Strava takes seconds over each page, and a calendar app waits for the whole history
-      for await (const activity of strava.getStravaActivities(undefined, undefined, 4)) activities.push(activity);
+      for await (const activity of strava.getStravaActivities(undefined, undefined, 4)) {
+        if (options.includePrivate || !activity.private) activities.push(activity);
+      }
     } catch (e) {
       if (abortController.signal.aborted) return;
       if (e instanceof LoginError) {

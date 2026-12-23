@@ -391,3 +391,97 @@ test.describe('a link that does not work', () => {
     await reauthorise(page);
   });
 });
+
+/** The IDs of the activities in the feed */
+async function feedIds(page: Page, address: string) {
+  const response = await page.request.get(address);
+  expect(response.status()).toBe(200);
+  const host = new URL(address).hostname;
+  return icalEvents(await response.text()).map((event) =>
+    event.get('UID')!.replace(`@${host}`, ''),
+  );
+}
+
+test.describe('private activities', () => {
+  const privateBox = (page: Page) =>
+    settings(page).getByRole('checkbox', { name: 'Include private activities' });
+  const allowLink = (page: Page) =>
+    settings(page).getByRole('button', { name: 'Authorise on Strava' });
+
+  const privateIds = async () =>
+    (await mockActivities()).filter((activity) => activity.private).map(({ id_str }) => id_str);
+
+  test('should include private activities by default', async ({ page }) => {
+    await createLink(page);
+    await expect(privateBox(page)).toBeChecked();
+
+    const ids = await feedIds(page, await addressField(page).inputValue());
+    const hidden = await privateIds();
+    expect(hidden.length).toBeGreaterThan(0);
+    expect(ids).toEqual(expect.arrayContaining(hidden));
+  });
+
+  test('should leave out private activities once unticked', async ({ page }) => {
+    await createLink(page);
+    await privateBox(page).uncheck();
+    await expect(privateBox(page)).not.toBeChecked();
+
+    const ids = await feedIds(page, await addressField(page).inputValue());
+    const hidden = await privateIds();
+    expect(ids.filter((id) => hidden.includes(id))).toEqual([]);
+    expect(ids.length).toBe((await mockActivities()).length - hidden.length);
+
+    await reopenSettings(page);
+    await expect(privateBox(page)).not.toBeChecked();
+  });
+
+  test.describe('when Strava has not allowed them', () => {
+    let address: string;
+
+    test.beforeEach(async ({ page }) => {
+      await logIn(page, { prompt: createButton(page), untick: ['activity:read_all'] });
+      await expect(privateBox(page)).not.toBeChecked();
+      await expect(privateBox(page)).toBeDisabled();
+      await expect(settings(page)).toContainText(
+        "The calendar isn't authorised to view your private activities.",
+      );
+      address = await addressField(page).inputValue();
+    });
+
+    test('should ask Strava again from the link, keeping the address', async ({ page }) => {
+      await logIn(page, { prompt: allowLink(page) });
+      await expect(privateBox(page)).toBeChecked();
+      await expect(privateBox(page)).toBeEnabled();
+      await expect(addressField(page)).toHaveValue(address);
+      expect(await feedIds(page, address)).toEqual(expect.arrayContaining(await privateIds()));
+    });
+
+    test('should stay unticked if Strava allows activities but not private ones', async ({
+      page,
+    }) => {
+      await logIn(page, { prompt: allowLink(page), untick: ['activity:read_all'] });
+      await expect(settings(page).getByRole('alert')).toMatchAriaSnapshot(
+        '- alert: Strava did not allow private activities',
+      );
+      await expect(privateBox(page)).not.toBeChecked();
+    });
+
+    test('should stop the link if Strava no longer allows activities', async ({ page }) => {
+      await logIn(page, {
+        prompt: allowLink(page),
+        untick: ['activity:read', 'activity:read_all'],
+      });
+      await expect(settings(page)).toContainText('This calendar link is not updating');
+      await expect(createButton(page)).toBeVisible();
+      await expect(addressField(page)).toHaveValue(address);
+      expect((await page.request.get(address)).status()).toBe(403);
+    });
+
+    test('should stay unticked if the login is cancelled', async ({ page }) => {
+      const consent = await openConsent(page, { prompt: allowLink(page) });
+      await decide(consent, 'Cancel');
+      await expect(privateBox(page)).not.toBeChecked();
+      await expect(settings(page).getByRole('alert')).toBeHidden();
+    });
+  });
+});

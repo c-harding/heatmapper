@@ -133,8 +133,12 @@ export class Strava {
     return RawStravaApi.isDeauthorised(domain, athlete);
   }
 
-  recordedCalendarProblem(): Promise<CalendarProblem | undefined> {
-    return this.rawApi.recordedCalendarProblem();
+  calendarOptions(): Promise<{ problem?: CalendarProblem; includePrivate: boolean }> {
+    return this.rawApi.calendarOptions();
+  }
+
+  setCalendarIncludePrivate(includePrivate: boolean): Promise<void> {
+    return this.rawApi.setCalendarIncludePrivate(includePrivate);
   }
 
   recordCalendarFetch(error?: unknown): Promise<CalendarProblem | undefined> {
@@ -156,8 +160,8 @@ export class Strava {
     return this.rawApi.getAccessTokenFromBrowser();
   }
 
-  createCalendar(): Promise<string> {
-    return this.rawApi.createCalendar();
+  createCalendar(again = false): Promise<string> {
+    return this.rawApi.createCalendar(again);
   }
 
   deleteCalendar(): Promise<void> {

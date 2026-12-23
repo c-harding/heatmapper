@@ -34,10 +34,11 @@ export const useCalendarStore = defineStore('calendar', () => {
   /**
    * Opens the calendar's login window, which creates the link by logging in to Strava on the
    * calendar's behalf, and shows the link once the window reports it done. Must be called in a
-   * click, for the browser to allow the window; rejects if the window reports a failure.
+   * click, for the browser to allow the window. Resolves to whether it logged in, and rejects if the
+   * window reports a failure worth telling. With `again`, a working calendar logs in again too.
    */
-  function connect(): Promise<void> {
-    const popup = openLoginWindow('/api/calendar/connect');
+  function connect({ again = false } = {}): Promise<boolean> {
+    const popup = openLoginWindow(`/api/calendar/connect${again ? '?again' : ''}`);
     if (!popup) {
       throw new TooltipError('Cannot open the Strava login, please allow pop-ups for this site', {
         timeout: 0,
@@ -58,13 +59,34 @@ export const useCalendarStore = defineStore('calendar', () => {
           if (failure === 'signed-out') void userStore.getUser();
           const message = failureMessages[failure];
           if (message) reject(new TooltipError(message, { timeout: 0 }));
-          else resolve();
+          else resolve(false);
         } else {
-          resolve(userStore.getUser());
+          resolve(userStore.getUser().then(() => true));
         }
       };
       window.addEventListener('message', listener);
     });
+  }
+
+  /** Sets whether the calendar includes private activities */
+  async function setIncludePrivate(includePrivate: boolean): Promise<void> {
+    let response: Response;
+    try {
+      response = await fetch('/api/calendar', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ includePrivate }),
+      });
+    } catch (cause) {
+      throw new TooltipError('Cannot reach Heatmapper, please check your connection', {
+        timeout: 0,
+        cause,
+      });
+    }
+    if (!response.ok) {
+      throw new TooltipError('Cannot change the calendar, please try again later', { timeout: 0 });
+    }
+    await userStore.getUser();
   }
 
   /** Deletes the calendar link, so that calendars subscribed to it stop updating */
@@ -87,6 +109,7 @@ export const useCalendarStore = defineStore('calendar', () => {
 
   return {
     connect,
+    setIncludePrivate,
     deleteCalendar,
   };
 });

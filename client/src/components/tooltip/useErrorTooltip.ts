@@ -18,14 +18,14 @@ export interface ErrorMessage extends ErrorPosition {
 }
 
 interface UseErrorTooltip {
-  targetRef: Ref<HTMLButtonElement | undefined>;
+  targetRef: Ref<HTMLElement | undefined>;
   errorMessage: ComputedRef<ErrorMessage | undefined>;
   showError: ShowError;
   dismissLast: () => void;
 }
 
 export function useErrorTooltip(): UseErrorTooltip {
-  const targetRef = ref<HTMLButtonElement>();
+  const targetRef = ref<HTMLElement>();
   const indexedErrorMessage = reactive<IndexedErrorMessage>({
     index: 0,
   });
