@@ -1,7 +1,17 @@
-import { type Page } from '@playwright/test';
+import { type BrowserContext, type Page } from '@playwright/test';
+import { readFile } from 'fs/promises';
+import { join } from 'path';
 
-import { CLIENT_URL } from '../env';
-import { editSession, failMock, logIn, loginPrompt, readSession } from './helpers';
+import { CLIENT_URL, SESSIONS_DIR } from '../env';
+import { mockActivities } from './data';
+import {
+  clearMockFailures,
+  editSession,
+  failMock,
+  logIn,
+  loginPrompt,
+  readSession,
+} from './helpers';
 import { expect, test } from './test';
 
 const settingsButton = (page: Page) => page.getByRole('button', { name: 'Settings' });
@@ -147,5 +157,97 @@ test.describe('with a link', () => {
     await page.unroute('/api/calendar');
     await confirmation(page).getByRole('button', { name: 'Delete link' }).click();
     await expect(createButton(page)).toBeVisible();
+  });
+});
+
+/** The browser session's token, from its cookie */
+const cookieToken = async (context: BrowserContext) =>
+  (await context.cookies()).find(({ name }) => name === 'token')?.value;
+
+/** An iCalendar file's lines, unfolded */
+const icalLines = (text: string) => text.replace(/\r\n[ \t]/g, '').split('\r\n');
+
+/** Each event's properties, by name with any parameters, as `DTSTART;TZID=Europe/Berlin` */
+function icalEvents(text: string): Map<string, string>[] {
+  const events: Map<string, string>[] = [];
+  let event: Map<string, string> | undefined;
+  for (const line of icalLines(text)) {
+    if (line === 'BEGIN:VEVENT') {
+      event = new Map();
+    } else if (line === 'END:VEVENT' && event) {
+      events.push(event);
+      event = undefined;
+    } else if (event) {
+      const colon = line.indexOf(':');
+      event.set(line.slice(0, colon), line.slice(colon + 1));
+    }
+  }
+  return events;
+}
+
+/** `2026-12-22T08:00:00Z`, Strava's local time, as iCalendar's `20261222T080000` */
+const icalLocal = (stravaLocal: string) => stravaLocal.replace(/[-:]|Z$/g, '');
+
+test.describe('the feed', () => {
+  let address: string;
+
+  test.beforeEach(async ({ page }) => {
+    await createButton(page).click();
+    address = await settings(page).getByLabel('Or add it by address:').inputValue();
+  });
+
+  /** The calendar's own session, named in its address */
+  const calendarSession = async () => {
+    const token = /\/calendar\/([0-9a-f-]+)\.ics$/.exec(address)![1];
+    const file = join(SESSIONS_DIR, `${token}.json`);
+    return JSON.parse(await readFile(file, 'utf-8')) as { stravaAccessToken: string };
+  };
+
+  test('should list every activity by its exact ID', async ({ page }) => {
+    const response = await page.request.get(address);
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toContain('text/calendar');
+    const events = icalEvents(await response.text());
+
+    const activities = await mockActivities();
+    const host = new URL(address).hostname;
+    expect(events.map((event) => event.get('UID')).toSorted()).toEqual(
+      activities.map(({ id_str }) => `${id_str}@${host}`).toSorted(),
+    );
+    expect(
+      events.map((event) => event.get('URL;VALUE=URI') ?? event.get('URL')).toSorted(),
+    ).toEqual(activities.map(({ id_str }) => `https://strava.com/activities/${id_str}`).toSorted());
+  });
+
+  test("should give each start in the activity's own time zone", async ({ page }) => {
+    const text = await (await page.request.get(address)).text();
+    const lines = icalLines(text);
+    const [newest] = await mockActivities();
+    const zone = newest.timezone.split(' ')[1];
+
+    const event = icalEvents(text).find((event) => event.get('UID')?.startsWith(newest.id_str));
+    expect(event?.get(`DTSTART;TZID=${zone}`)).toBe(icalLocal(newest.start_date_local));
+    // RFC 5545 needs the zone defined, and the calendar takes the newest activity's
+    expect(lines).toContain(`TZID:${zone}`);
+    expect(lines).toContain(`X-WR-TIMEZONE:${zone}`);
+  });
+
+  test('should return 404 for an unknown token or a browser session', async ({ page, context }) => {
+    const unknown = address.replace(/[0-9a-f-]+\.ics$/, `${crypto.randomUUID()}.ics`);
+    expect((await page.request.get(unknown)).status()).toBe(404);
+
+    const browserToken = await cookieToken(context);
+    const browser = address.replace(/[0-9a-f-]+\.ics$/, `${browserToken}.ics`);
+    expect((await page.request.get(browser)).status()).toBe(404);
+  });
+
+  test('should return 503 when Strava fails', async ({ page }) => {
+    const { stravaAccessToken } = await calendarSession();
+    await failMock(stravaAccessToken, 503, { path: '/api/v3/athlete/activities' });
+    try {
+      expect((await page.request.get(address)).status()).toBe(503);
+    } finally {
+      await clearMockFailures({ token: stravaAccessToken });
+    }
   });
 });
