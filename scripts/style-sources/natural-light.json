@@ -27,6 +27,14 @@
   "sources": {
     "pois": null,
     "networks": null,
+    "composite": {
+      "url": "mapbox://mapbox.mapbox-streets-v8,mapbox-public.bathymetry"
+    },
+    "terrain": {
+      "type": "vector",
+      "url": "mapbox://mapbox.mapbox-terrain-v2",
+      "maxzoom": 10
+    },
     "mapterhorn": {
       "type": "raster-dem",
       "tiles": ["https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"],
@@ -42,6 +50,9 @@
     }
   },
   "layers": {
+    "landcover": {
+      "source": "terrain"
+    },
     "national-park-label": {
       "paint": {
         "text-opacity": 1,
