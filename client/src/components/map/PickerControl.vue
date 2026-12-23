@@ -78,7 +78,11 @@ function isActive(choice: Choice): boolean {
   >
     <UIIcon icon="layers" />
   </button>
-  <div ref="layerPicker" :class="[$style.layerPicker, clickedOpen && $style.open]">
+  <div
+    ref="layerPicker"
+    :class="[$style.layerPicker, clickedOpen && $style.open]"
+    :data-open="clickedOpen || undefined"
+  >
     <menu>
       <li v-for="choice of choices" :key="choice.value" :class="$style.row">
         <a :class="$style.name" @click.prevent="pick(choice.value)">
@@ -115,10 +119,6 @@ function isActive(choice: Choice): boolean {
 </template>
 
 <style module lang="scss">
-:global(.mapboxgl-ctrl):has(> .layerPicker) {
-  position: relative;
-}
-
 .layerButton {
   display: flex;
   align-items: center;
@@ -134,6 +134,9 @@ function isActive(choice: Choice): boolean {
   top: 0;
   width: max-content;
 
+  max-block-size: 100%;
+  display: flex;
+
   :global(.mapboxgl-ctrl):not(:hover) &:not(.open) {
     display: none;
   }
@@ -141,7 +144,10 @@ function isActive(choice: Choice): boolean {
   menu {
     background: var(--background-full);
     border-radius: 1rem;
-    overflow: hidden;
+
+    // Stretched to the picker's height, so scrolls once the slot caps it
+    overflow-y: auto;
+    overflow-x: hidden;
     list-style: none;
     margin: 0;
     margin-inline-end: 0.5rem;
@@ -172,7 +178,7 @@ function isActive(choice: Choice): boolean {
         align-items: center;
         margin-inline-start: 0.5rem;
         border-radius: 0.5rem;
-        padding: 0.05rem 0.5rem;
+        padding-inline: 0.5rem;
       }
 
       .name:hover .nameInner {

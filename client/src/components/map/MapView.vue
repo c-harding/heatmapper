@@ -479,8 +479,10 @@ else map.once('style.load', () => mapLoaded(map));
       </button>
     </div>
 
-    <div class="mapboxgl-ctrl mapboxgl-ctrl-group">
-      <PickerControl v-model="mapChoice" :choices="mapStyleChoices" />
+    <div class="mapboxgl-ctrl pickerSlot">
+      <div class="mapboxgl-ctrl-group">
+        <PickerControl v-model="mapChoice" :choices="mapStyleChoices" />
+      </div>
     </div>
   </Teleport>
   <Teleport :to="footerTarget">
@@ -563,8 +565,47 @@ $attrib-size: 24px;
   }
 }
 
+.mapboxgl-ctrl-top-left,
+.mapboxgl-ctrl-top-right {
+  --ctrl-gap: max(#{$widget-gap}, calc(var(--tap-min) - #{$ctrl-size}));
+
+  display: flex;
+  flex-direction: column;
+
+  /* To the foot of the window while the picker shows, leaving it the room the controls do not
+     take. Otherwise only as tall as the controls, which routes are fitted around. */
+  &:has(.pickerSlot:hover, [data-open]) {
+    inset-block-end: 0;
+    padding-block-end: var(--bottom-safe-area);
+
+    /* Over the bottom stack the menu reaches into. Each control is its own stacking
+       context, so only the corner can carry this. */
+    z-index: 3;
+  }
+}
+
+/* Stretches past its own control, and so must not take the map's clicks with it. */
+.pickerSlot {
+  flex: 1;
+  min-block-size: 0;
+  position: relative;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+
+  > .mapboxgl-ctrl-group {
+    pointer-events: auto;
+  }
+}
+
 .mapboxgl-ctrl-top-left {
+  /* Against the window's edge. Flex alignment follows the text, while the corner does not. */
+  align-items: flex-start;
   padding-top: var(--top-safe-area);
+
+  &:dir(rtl) {
+    align-items: flex-end;
+  }
 
   &:dir(ltr) {
     padding-top: max(var(--top-safe-area), var(--sidebar-overlay-height, 0));
@@ -573,9 +614,11 @@ $attrib-size: 24px;
 }
 
 .mapboxgl-ctrl-top-right {
+  align-items: flex-end;
   padding-top: var(--top-safe-area);
 
   &:dir(rtl) {
+    align-items: flex-start;
     padding-top: max(var(--top-safe-area), var(--sidebar-overlay-height, 0));
     padding-right: var(--sidebar-overlay-width, 0);
   }
@@ -584,7 +627,7 @@ $attrib-size: 24px;
 /* Two hit areas bleed into each gap, one from either side. */
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl + .mapboxgl-ctrl,
 .mapboxgl-ctrl-top-right .mapboxgl-ctrl + .mapboxgl-ctrl {
-  margin-block-start: max($widget-gap, calc(var(--tap-min) - #{$ctrl-size}));
+  margin-block-start: var(--ctrl-gap);
 }
 
 /* Only the inline-end corner: the sidebar covers the window's inline-start edge. */
