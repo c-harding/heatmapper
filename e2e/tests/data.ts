@@ -6,8 +6,13 @@ import { newContext } from './test';
 /** The fields of the mock's Strava activities that the tests check against */
 export interface StravaActivity {
   id_str: string;
+  name: string;
   sport_type: string;
   start_date: string;
+  /** The local time, with a Z as if it were UTC */
+  start_date_local: string;
+  /** E.g. "(GMT+01:00) Europe/Berlin" */
+  timezone: string;
   distance: number;
   total_elevation_gain: number;
   device_name?: string;

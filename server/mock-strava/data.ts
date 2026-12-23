@@ -26,6 +26,9 @@ const CENTRE: LatLng = [48.137, 11.575];
 /** London, where the other athlete's are, so that they are easy to tell apart on the map */
 const OTHER_CENTRE: LatLng = [51.507, -0.128];
 
+/** Each athlete's time zone, as Strava names it: the offset in it is the zone's standard one */
+const ZONES = ['(GMT+01:00) Europe/Berlin', '(GMT+00:00) Europe/London'];
+
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 const BIKE_TYPES = new Set<string>([
@@ -168,6 +171,12 @@ function activityOn(day: number, athlete: number): SummaryActivity {
   const elevLow = 500 + Math.round(next() * 50);
   const elevHigh = elevLow + Math.round(next() * 150);
   const isoStart = new Date(start).toISOString().replace(/\.\d+Z$/, 'Z');
+  const timezone = ZONES[athlete - 1] ?? ZONES[0];
+  // Strava gives the local time with a Z, as if it were UTC
+  const localStart = `${Temporal.Instant.from(isoStart)
+    .toZonedDateTimeISO(timezone.split(' ')[1])
+    .toPlainDateTime()
+    .toString({ smallestUnit: 'second' })}Z`;
   return {
     // A million days apart, so that two athletes' activities never share an ID
     ...largeId((athlete - 1) * 1_000_000 + day),
@@ -184,8 +193,8 @@ function activityOn(day: number, athlete: number): SummaryActivity {
     elev_low: elevLow,
     sport_type: type as SportType,
     start_date: isoStart,
-    start_date_local: isoStart,
-    timezone: '(GMT+00:00) Etc/UTC',
+    start_date_local: localStart,
+    timezone,
     start_latlng: points[0],
     end_latlng: points[points.length - 1],
     achievement_count: 0,
