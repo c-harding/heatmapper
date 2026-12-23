@@ -1,8 +1,9 @@
 <script lang="ts" setup>
 import { type UserInfo } from '@strava-heatmapper/shared/interfaces';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import { useCalendarStore } from '@/stores/CalendarStore';
+import { timeAgo } from '@/utils/relativeTime';
 import { useResettingRef } from '@/utils/resetting-ref';
 
 import ErrorTooltip from '../tooltip/ErrorTooltip.vue';
@@ -17,6 +18,9 @@ import UITextField from '../ui/UITextField.vue';
 const { user } = defineProps<{
   user: UserInfo;
 }>();
+
+const problem = computed(() => user.calendarStatus?.problem);
+const lastChecked = computed(() => user.calendarStatus?.lastChecked);
 
 /** Hands the address to the system's calendar app */
 function subscribe(url: string) {
@@ -67,11 +71,33 @@ async function copy(url: string) {
 </script>
 <template>
   <h3>Calendar</h3>
-  <template v-if="user.calendarUrls">
-    <p>
+  <!-- A problem and its fix, set apart as an error -->
+  <div :class="problem && $style.problem">
+    <p v-if="problem === 'stopped'">
+      This calendar link has stopped updating, as Strava no longer accepts its login.
+    </p>
+    <p v-else-if="problem === 'not-allowed'">
+      This calendar link is not updating, as it is not authorised to view your activities.
+    </p>
+    <p v-else-if="user.calendarUrls">
       Your activities are available as a calendar. Calendar apps check for new ones anywhere from
       every few hours to once a day.
+      <template v-if="lastChecked">Last loaded {{ timeAgo(lastChecked) }}.</template>
+      <template v-else>No calendar app has loaded it yet.</template>
     </p>
+    <p v-else>
+      See your activities in Apple Calendar, Google Calendar or Outlook, kept up to date. The link
+      is private: anyone who has it can see your activities.
+    </p>
+    <div v-if="!user.calendarUrls || problem" :class="$style.connectLine">
+      <div>{{ user.calendarUrls ? 'Reauthorise:' : 'Create calendar link:' }}</div>
+      <button ref="connectButton" type="button" :class="$style.connect" @click="connect">
+        <img src="@/assets/connect-to-strava.svg" alt="Connect with Strava" />
+        <ErrorTooltip :errorMessage="connectError" @dismiss="dismissConnectError" />
+      </button>
+    </div>
+  </div>
+  <template v-if="user.calendarUrls">
     <div :class="$style.action">
       <UIButton icon="calendar_today" @click="subscribe(user.calendarUrls.webcal)">
         Subscribe in a calendar app
@@ -102,19 +128,6 @@ async function copy(url: string) {
       <UIButton danger @click="confirmDelete(true)">Delete link</UIButton>
     </div>
   </template>
-  <template v-else>
-    <p>
-      See your activities in Apple Calendar, Google Calendar or Outlook, kept up to date. The link
-      is private: anyone who has it can see your activities.
-    </p>
-    <div :class="$style.connectLine">
-      <div>Create calendar link:</div>
-      <button ref="connectButton" type="button" :class="$style.connect" @click="connect">
-        <img src="@/assets/connect-to-strava.svg" alt="Connect with Strava" />
-        <ErrorTooltip :errorMessage="connectError" @dismiss="dismissConnectError" />
-      </button>
-    </div>
-  </template>
   <UIModal v-model="confirmingDelete" heading="Delete this calendar link?">
     <p>
       Calendars subscribed to it will stop updating. You can create a new link at any time, at a new
@@ -140,9 +153,25 @@ async function copy(url: string) {
   }
 }
 
+// As the error tooltips: the message, then the button that fixes it
+.problem {
+  margin-block: 1rem;
+  padding: 0.75rem;
+  border-radius: var(--control-border-radius);
+  background: var(--background-error);
+
+  > p {
+    margin-block-start: 0;
+  }
+
+  > .connectLine {
+    margin-block-start: 0.5rem;
+  }
+}
+
 // The sentence, then the picture at the end, which has no margin to take back
 .connectLine {
-  // The last row, so nothing below it
+  // The last row, unless the link's own rows follow, which have margins of their own
   margin-block: 1rem 0;
   display: flex;
   flex-wrap: wrap;

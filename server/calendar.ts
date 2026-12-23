@@ -1,3 +1,4 @@
+import { type CalendarProblem } from '@strava-heatmapper/shared/interfaces';
 import { runningSportGroup } from '@strava-heatmapper/shared/interfaces/SportType';
 import express from 'express';
 import ical from 'ical-generator';
@@ -79,14 +80,35 @@ export default function calendarRouter(domain: string): express.Router {
     res.on('close', () => abortController.abort());
     const strava = new Strava(domain, req.params.token, null, abortController.signal, SessionType.CALENDAR);
 
+    // Not a 404, as the link works again once its owner reconnects it
+    const refused = (problem: CalendarProblem) =>
+      res
+        .status(403)
+        .send(
+          problem === 'not-allowed'
+            ? 'Strava does not allow this calendar to see activities'
+            : 'Strava no longer accepts this calendar',
+        );
+
     const activities: SummaryActivity[] = [];
     try {
+      // Strava has refused it before, and will again until it logs in again
+      const known = await strava.recordedCalendarProblem();
+      if (known) {
+        refused(known);
+        return;
+      }
       // Strava takes seconds over each page, and a calendar app waits for the whole history
       for await (const activity of strava.getStravaActivities(undefined, undefined, 4)) activities.push(activity);
     } catch (e) {
       if (abortController.signal.aborted) return;
       if (e instanceof LoginError) {
         res.status(404).send('No such calendar');
+        return;
+      }
+      const problem = await strava.recordCalendarFetch(e).catch(() => undefined);
+      if (problem) {
+        refused(problem);
       } else {
         console.error('Could not fetch the activities for a calendar:', e);
         res.status(503).send('Strava could not be reached');
@@ -94,6 +116,7 @@ export default function calendarRouter(domain: string): express.Router {
       return;
     }
     if (abortController.signal.aborted) return;
+    await strava.recordCalendarFetch().catch((e) => console.error('Could not note a calendar fetch:', e));
 
     // Asks calendar apps to poll every six hours, as each poll costs Strava requests
     const cal = ical({ name: 'Strava activities', ttl: 6 * 60 * 60 });

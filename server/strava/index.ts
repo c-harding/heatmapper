@@ -1,4 +1,9 @@
-import { type CalendarUrls, userCacheToUserInfo, type UserInfo } from '@strava-heatmapper/shared/interfaces';
+import {
+  type CalendarProblem,
+  type CalendarUrls,
+  userCacheToUserInfo,
+  type UserInfo,
+} from '@strava-heatmapper/shared/interfaces';
 
 import { type DetailedGear, type SummaryActivity, type SummaryRoute } from './model';
 import RawStravaApi, { type SessionType } from './raw-api';
@@ -36,7 +41,11 @@ export class Strava {
 
   async getUserInfo(): Promise<UserInfo> {
     const user = await this.rawApi.getUserCache();
-    return { ...userCacheToUserInfo(user), calendarUrls: this.calendarUrlsFor(user.calendarSession) };
+    return {
+      ...userCacheToUserInfo(user),
+      calendarUrls: this.calendarUrlsFor(user.calendarSession),
+      calendarStatus: user.calendarSession ? await RawStravaApi.calendarStatus(user.calendarSession) : undefined,
+    };
   }
 
   async getUserId(): Promise<string> {
@@ -124,12 +133,16 @@ export class Strava {
     return RawStravaApi.isDeauthorised(domain, athlete);
   }
 
-  hasToken(): Promise<boolean> {
-    return this.rawApi.hasToken();
+  recordedCalendarProblem(): Promise<CalendarProblem | undefined> {
+    return this.rawApi.recordedCalendarProblem();
   }
 
-  async getCalendarUrls(): Promise<CalendarUrls | undefined> {
-    return this.calendarUrlsFor(await this.rawApi.getCalendar());
+  recordCalendarFetch(error?: unknown): Promise<CalendarProblem | undefined> {
+    return this.rawApi.recordCalendarFetch(error);
+  }
+
+  hasToken(): Promise<boolean> {
+    return this.rawApi.hasToken();
   }
 
   private calendarUrlsFor(calendarSession: string | undefined): CalendarUrls | undefined {
