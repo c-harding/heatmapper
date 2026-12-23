@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
+
+import { useContinueLoginStore } from '@/stores/ContinueLoginStore';
+
+import ErrorTooltip from '../tooltip/ErrorTooltip.vue';
+import { useErrorTooltip } from '../tooltip/useErrorTooltip';
 
 const { reconnect = false } = defineProps<{
   /** Renewing the session this browser already has, whose cookie stays as it is */
@@ -11,14 +16,34 @@ const emit = defineEmits<{
 }>();
 
 const keepSignedIn = ref(true);
+
+const continueLoginStore = useContinueLoginStore();
+const {
+  targetRef: connectButton,
+  errorMessage: failureMessage,
+  dismissLast: dismissFailure,
+  showError: showFailure,
+} = useErrorTooltip();
+
+// Why the login window failed, until the next attempt
+watch(
+  () => continueLoginStore.failure,
+  (failure) => (failure ? showFailure(failure.message, 0) : dismissFailure()),
+);
 </script>
 
 <template>
   <div :class="$style.loginPrompt">
     <p v-if="reconnect">Your connection to Strava has expired, please reconnect.</p>
     <p v-else>You are not logged in. Click to continue to log in with Strava.</p>
-    <button type="button" :class="$style.connectToStrava" @click="emit('login', keepSignedIn)">
+    <button
+      ref="connectButton"
+      type="button"
+      :class="$style.connectToStrava"
+      @click="emit('login', keepSignedIn)"
+    >
       <img src="@/assets/connect-to-strava.svg" alt="Connect with Strava" />
+      <ErrorTooltip :errorMessage="failureMessage" @dismiss="dismissFailure" />
     </button>
 
     <label v-if="!reconnect">
