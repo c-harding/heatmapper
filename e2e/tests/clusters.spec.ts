@@ -56,8 +56,8 @@ test.describe('network', () => {
 
     const sizes = await Promise.all((await clusters(page).all()).map(clusterSize));
     expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(activities.length);
-    // Largest first, leaving aside the unconnected at the end
-    const named = (await clusters(page).last().textContent())?.includes('Unconnected')
+    // Largest first, leaving aside the disconnected at the end
+    const named = (await clusters(page).last().textContent())?.includes('Disconnected')
       ? sizes.slice(0, -1)
       : sizes;
     expect(named).toEqual([...named].sort((a, b) => b - a));

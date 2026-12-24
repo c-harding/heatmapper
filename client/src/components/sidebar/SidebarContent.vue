@@ -88,7 +88,7 @@ watch(selectionStore.selected, async () => {
       <template v-if="network">
         <ClusterGroup
           v-for="cluster of networkStore.clusters"
-          :key="cluster.anchor ?? 'unconnected'"
+          :key="cluster.anchor ?? 'disconnected'"
           :cluster
           @zoom-to-selected="emit('zoomToSelected')"
         />
