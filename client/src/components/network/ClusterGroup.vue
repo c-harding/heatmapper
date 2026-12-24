@@ -104,7 +104,11 @@ function finishEditing(save: boolean) {
   flex: 1;
   min-width: 0;
   font: inherit;
-  padding: 0.125em 0.25em;
+  // The height of the name it stands in for, so the stats below stay put
+  box-sizing: border-box;
+  height: 1lh;
+  margin: 0;
+  padding: 0 0.25em;
   border: 1px solid var(--color-weak);
   border-radius: var(--control-border-radius);
   background: var(--background-full);
