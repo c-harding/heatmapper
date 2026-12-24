@@ -61,7 +61,7 @@ function finishEditing(save: boolean) {
         @click.stop="startEditing"
         @dblclick.stop
       >
-        <UIIcon icon="edit" />
+        <UIIcon icon="edit" inline />
       </button>
     </template>
     <template v-if="cluster.alsoNamed.length" #details>
@@ -116,8 +116,7 @@ function finishEditing(save: boolean) {
   cursor: pointer;
   display: grid;
   place-items: center;
-  min-width: var(--tap-min);
-  min-height: var(--tap-min);
+  padding: 0.375em;
   margin-inline-end: 0.5em;
   border-radius: var(--control-border-radius);
   color: var(--color-mid);
