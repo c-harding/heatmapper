@@ -1,20 +1,31 @@
-import { type Activity } from '@strava-heatmapper/shared/interfaces';
+import {
+  type Activity,
+  applyNetworkChange,
+  type ClusterName,
+  type ClusterNames,
+  type NetworkData,
+} from '@strava-heatmapper/shared/interfaces';
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 
-import { allFilterFields, makeMapItemFilter } from '@/types/FilterModel';
+import { allFilterFields, type FilterModel, makeMapItemFilter } from '@/types/FilterModel';
 import { clusterInWorker, SupersededError } from '@/utils/network/clusterInWorker';
 import { combineStats } from '@/utils/stats';
 import {
   loadClusterNames,
+  loadNetworkChanges,
   loadNetworkProfiles,
+  readClusterNames,
+  readNetworkProfile,
   saveClusterNames,
+  saveNetworkChanges,
   saveNetworkProfiles,
-  type StoredClusterNames,
+  type StoredNetworkChange,
   type StoredNetworkProfile,
 } from '@/utils/storage';
 
 import { type MapItemGroup, useActivityStore } from './ActivityStore';
+import { useUserStore } from './UserStore';
 
 export type NetworkProfile = StoredNetworkProfile;
 
@@ -44,6 +55,12 @@ interface ClusterResult {
 /** How long to wait for more activities while they are loading, before clustering again */
 const LOADING_DEBOUNCE_MS = 1000;
 
+/** How long to wait for more changes before sending them to the server */
+const SYNC_DEBOUNCE_MS = 300;
+
+/** The most changes sent to the server at once */
+const SYNC_BATCH = 200;
+
 const makeProfile = (name: string, filter: NetworkProfile['filter'] = {}): NetworkProfile => ({
   id: crypto.randomUUID(),
   name,
@@ -52,6 +69,7 @@ const makeProfile = (name: string, filter: NetworkProfile['filter'] = {}): Netwo
 
 export const useNetworkStore = defineStore('network', () => {
   const activityStore = useActivityStore();
+  const userStore = useUserStore();
 
   /** Whether the network page is showing, which is the only time clustering runs */
   const active = ref(false);
@@ -71,6 +89,109 @@ export const useNetworkStore = defineStore('network', () => {
     // At once, so that the profile made on a first visit keeps its id, and its names with it
     { deep: true, immediate: true },
   );
+
+  const names = ref<ClusterNames>(loadClusterNames() ?? {});
+  watch(names, () => saveClusterNames(names.value), { deep: true });
+
+  const data = (): NetworkData<FilterModel> => ({ profiles: profiles.value, names: names.value });
+
+  /** All of this browser's profiles and names, as changes that would make them */
+  function everything(): StoredNetworkChange[] {
+    return [
+      ...profiles.value.map((profile): StoredNetworkChange => ({ type: 'profile', profile })),
+      ...Object.entries(names.value).flatMap(([profile, byAnchor]) =>
+        Object.entries(byAnchor).map(
+          ([anchor, name]): StoredNetworkChange => ({ type: 'name', profile, anchor, name }),
+        ),
+      ),
+    ];
+  }
+
+  /**
+   * The changes not yet on the server. A browser that kept profiles before the server did sends
+   * them all.
+   */
+  const pending = ref<StoredNetworkChange[]>(loadNetworkChanges() ?? (stored ? everything() : []));
+  watch(pending, () => saveNetworkChanges(pending.value), { deep: true, immediate: true });
+
+  let syncing = false;
+  let syncAgain = false;
+
+  /**
+   * Sends the changes not yet on the server, and takes on what the server has, with any changes
+   * made in the meantime on top. Without a session or a connection, they wait for the next try.
+   */
+  async function sync() {
+    if (syncing) {
+      syncAgain = true;
+      return;
+    }
+    syncing = true;
+    try {
+      do {
+        syncAgain = false;
+        const sending = pending.value.slice(0, SYNC_BATCH);
+        const response = await fetch(
+          '/api/network',
+          sending.length
+            ? {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ changes: sending }),
+              }
+            : undefined,
+        ).catch(() => undefined);
+        if (!response?.ok) {
+          if (response && response.status !== 401) {
+            console.error('Could not sync networks', response.status, await response.text());
+          }
+          return;
+        }
+        const body = (await response.json()) as Record<string, unknown>;
+        const server = {
+          profiles: (body.profiles as unknown[]).map(readNetworkProfile),
+          names: readClusterNames(body.names),
+        };
+        pending.value.splice(0, sending.length);
+        if (!server.profiles.length) {
+          // Nothing kept there yet: this browser's profiles and names are the first
+          if (!pending.value.length) pending.value.push(...everything());
+          syncAgain = true;
+          continue;
+        }
+        profiles.value = server.profiles;
+        names.value = server.names;
+        for (const change of pending.value) applyNetworkChange(data(), change);
+        if (pending.value.length) syncAgain = true;
+      } while (syncAgain);
+    } catch (cause) {
+      console.error('Could not sync networks', cause);
+    } finally {
+      syncing = false;
+    }
+  }
+
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Makes a change here, and sends it to the server shortly. */
+  function change(made: StoredNetworkChange) {
+    applyNetworkChange(data(), made);
+    pending.value.push(made);
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => void sync(), SYNC_DEBOUNCE_MS);
+  }
+
+  // On opening the page, signing in, and coming back to the window, for changes made elsewhere
+  watch(
+    [active, () => userStore.user?.id],
+    ([isActive]) => {
+      if (isActive) void sync();
+    },
+    { immediate: true },
+  );
+  window.addEventListener('focus', () => {
+    if (active.value) void sync();
+  });
 
   /** The activities the active profile takes in, as far as they are loaded */
   const activities = computed<readonly Activity[]>(() => {
@@ -110,9 +231,6 @@ export const useNetworkStore = defineStore('network', () => {
     },
     { immediate: true },
   );
-
-  const names = ref<StoredClusterNames>(loadClusterNames() ?? {});
-  watch(names, () => saveClusterNames(names.value), { deep: true });
 
   /** The clusters of the last result, largest first, then the activities that connect to none */
   const clusters = computed<readonly NetworkCluster[]>(() => {
@@ -169,11 +287,14 @@ export const useNetworkStore = defineStore('network', () => {
   // A name alone in its cluster takes on the cluster's size, so that it wins over a smaller
   // cluster's name once the two join
   watch(clusters, (list) => {
-    const profileNames = names.value[result.value.profile];
+    const { profile } = result.value;
+    const profileNames = names.value[profile];
     if (!profileNames) return;
     for (const { name, alsoNamed, items } of list) {
       const stored = name && !alsoNamed.length && profileNames[name.anchor];
-      if (stored && stored.size !== items.length) stored.size = items.length;
+      if (stored && stored.size !== items.length) {
+        setName(profile, name.anchor, { ...stored, size: items.length });
+      }
     }
   });
 
@@ -192,38 +313,33 @@ export const useNetworkStore = defineStore('network', () => {
     return clusterIds.value.get(id) ?? [id];
   }
 
-  function namesOf(profile: string) {
-    return (names.value[profile] ??= {});
+  function setName(profile: string, anchor: string, name: ClusterName | null) {
+    change({ type: 'name', profile, anchor, name });
   }
 
   /** Name a cluster, or take its name away with a blank one. */
   function rename(cluster: NetworkCluster, name: string) {
-    const profileNames = namesOf(result.value.profile);
+    const { profile } = result.value;
     const anchor = cluster.name?.anchor ?? cluster.anchor;
     if (!anchor) return;
     const trimmed = name.trim();
-    if (trimmed) {
-      profileNames[anchor] = {
-        name: trimmed,
-        size: Math.max(profileNames[anchor]?.size ?? 0, cluster.items.length),
-      };
-    } else {
-      delete profileNames[anchor];
-    }
+    const size = Math.max(names.value[profile]?.[anchor]?.size ?? 0, cluster.items.length);
+    setName(profile, anchor, trimmed ? { name: trimmed, size } : null);
   }
 
   /** Show one of the names a cluster is also known by in place of its own. */
   function preferAlias(cluster: NetworkCluster, alias: ClusterAlias) {
-    const profileNames = namesOf(result.value.profile);
-    const current = cluster.name && profileNames[cluster.name.anchor];
-    const other = profileNames[alias.anchor];
-    if (!current || !other) return;
-    [current.name, other.name] = [other.name, current.name];
+    const { profile } = result.value;
+    const current = cluster.name && names.value[profile]?.[cluster.name.anchor];
+    const other = names.value[profile]?.[alias.anchor];
+    if (!cluster.name || !current || !other) return;
+    setName(profile, cluster.name.anchor, { ...current, name: other.name });
+    setName(profile, alias.anchor, { ...other, name: current.name });
   }
 
   /** Forget a name a cluster is also known by. */
   function forgetAlias(alias: ClusterAlias) {
-    delete namesOf(result.value.profile)[alias.anchor];
+    setName(result.value.profile, alias.anchor, null);
   }
 
   /** A profile not yet saved, starting from the filter on the activities page */
@@ -232,16 +348,13 @@ export const useNetworkStore = defineStore('network', () => {
   }
 
   function saveProfile(profile: NetworkProfile) {
-    const index = profiles.value.findIndex(({ id }) => id === profile.id);
-    if (index === -1) profiles.value.push(profile);
-    else profiles.value[index] = profile;
+    change({ type: 'profile', profile });
     activeProfileId.value = profile.id;
   }
 
   function deleteProfile(id: string) {
     if (profiles.value.length < 2) return;
-    profiles.value = profiles.value.filter((profile) => profile.id !== id);
-    delete names.value[id];
+    change({ type: 'deleteProfile', id });
   }
 
   return {
@@ -254,6 +367,7 @@ export const useNetworkStore = defineStore('network', () => {
     error,
     clusters,
     names,
+    pending,
 
     clusterOf,
     rename,

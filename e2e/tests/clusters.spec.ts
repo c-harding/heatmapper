@@ -1,4 +1,4 @@
-import { type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 
 import { activitiesText, CONTEXT_OPTIONS, type StravaActivity } from './data';
 import {
@@ -26,6 +26,34 @@ async function clusterSize(cluster: Locator): Promise<number> {
 const profile = (page: Page) =>
   page.locator('label').filter({ hasText: 'Profile' }).locator('select');
 
+/** A browser of its own, signed in, with its activities loaded, on the network page */
+async function openNetwork(
+  browser: Browser,
+  prepare?: (context: BrowserContext) => Promise<unknown>,
+) {
+  const context = await newContext(browser, CONTEXT_OPTIONS);
+  await prepare?.(context);
+  const page = await context.newPage();
+  await page.goto('/');
+  await loadButton(page).click();
+  await logIn(page);
+  await expectAllActivities(page);
+  const activities = await activitiesAsShown(page);
+  await waitForCache(page, activities.length, { finished: true });
+  await page.goto('/network');
+  await expect(clusters(page).first()).toBeVisible();
+  return { context, page, activities };
+}
+
+interface NetworkData {
+  profiles: { id: string; name: string }[];
+  names: Record<string, Record<string, { name: string; size: number }>>;
+}
+
+/** What the server keeps of this browser's athlete's profiles and names */
+const serverData = (page: Page) =>
+  page.evaluate(async () => (await fetch('/api/network')).json() as Promise<NetworkData>);
+
 test.describe('network', () => {
   test.describe.configure({ mode: 'serial' });
 
@@ -34,16 +62,7 @@ test.describe('network', () => {
   let activities: StravaActivity[];
 
   test.beforeAll(async ({ browser }) => {
-    context = await newContext(browser, CONTEXT_OPTIONS);
-    page = await context.newPage();
-    await page.goto('/');
-    await loadButton(page).click();
-    await logIn(page);
-    await expectAllActivities(page);
-    activities = await activitiesAsShown(page);
-    await waitForCache(page, activities.length, { finished: true });
-    await page.goto('/network');
-    await expect(clusters(page).first()).toBeVisible();
+    ({ context, page, activities } = await openNetwork(browser));
   });
 
   test.afterAll(async () => {
@@ -115,12 +134,19 @@ test.describe('network', () => {
 
   test('a name the cluster is also known by can be forgotten', async () => {
     // A second name in the same cluster, as when two named clusters join
-    await page.evaluate((anchor) => {
+    await page.evaluate(async (anchor) => {
       const { profiles, active } = JSON.parse(localStorage.getItem('networkProfiles')!);
-      const names = JSON.parse(localStorage.getItem('clusterNames')!);
-      const profile = active ?? profiles[0].id;
-      names[profile][anchor] = { name: 'Old loops', size: 1 };
-      localStorage.setItem('clusterNames', JSON.stringify(names));
+      const change = {
+        type: 'name',
+        profile: active ?? profiles[0].id,
+        anchor,
+        name: { name: 'Old loops', size: 1 },
+      };
+      await fetch('/api/network', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ changes: [change] }),
+      });
     }, activities[0].id_str);
     await page.reload();
 
@@ -136,5 +162,57 @@ test.describe('network', () => {
 
     await page.reload();
     await expect(clusters(page).first()).not.toContainText('Old loops');
+  });
+
+  test("a name reaches the athlete's other browsers", async ({ browser }) => {
+    const other = await openNetwork(browser);
+    try {
+      await expect(clusters(other.page).first()).toContainText('Home loops');
+      await expect(profile(other.page).locator('option')).toHaveText([
+        'All activities',
+        'Runs',
+        'New profile…',
+      ]);
+
+      // And one named there comes back here
+      await clusters(other.page).first().getByRole('button', { name: 'Rename Home loops' }).click();
+      await other.page.getByRole('textbox', { name: 'Cluster name' }).fill('Local loops');
+      await other.page.keyboard.press('Enter');
+      await expect
+        .poll(async () => JSON.stringify((await serverData(other.page)).names))
+        .toContain('Local loops');
+    } finally {
+      await other.context.close();
+    }
+    await page.reload();
+    await expect(clusters(page).first()).toContainText('Local loops');
+  });
+
+  test('a browser that kept names before the server did sends them', async ({ browser }) => {
+    const other = await openNetwork(browser, (context) =>
+      context.addInitScript((anchor) => {
+        // Before the first page only, as the app keeps its own from then on
+        if (localStorage.getItem('networkProfiles')) return;
+        localStorage.setItem(
+          'networkProfiles',
+          JSON.stringify({ profiles: [{ id: 'kept', name: 'Kept', filter: {} }], active: 'kept' }),
+        );
+        localStorage.setItem(
+          'clusterNames',
+          JSON.stringify({ kept: { [anchor]: { name: 'Kept loops', size: 1 } } }),
+        );
+      }, activities[1].id_str),
+    );
+    try {
+      await expect
+        .poll(async () => (await serverData(other.page)).profiles.map(({ name }) => name))
+        .toContain('Kept');
+      expect((await serverData(other.page)).names.kept).toEqual({
+        [activities[1].id_str]: { name: 'Kept loops', size: 1 },
+      });
+      await expect(profile(other.page).locator('option')).toContainText(['All activities', 'Kept']);
+    } finally {
+      await other.context.close();
+    }
   });
 });

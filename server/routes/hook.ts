@@ -2,6 +2,7 @@ import { type RequestHandler } from 'express';
 
 import { Strava } from '../strava';
 import { type WebhookRelay } from '../webhook-relay';
+import { deleteNetworkData } from './network';
 
 interface BaseUpdate {
   owner_id: number;
@@ -94,5 +95,6 @@ export class HookHandler {
       return;
     }
     await new Strava(this.domain, undefined, null).logout(true, athlete);
+    await deleteNetworkData(athlete);
   }
 }

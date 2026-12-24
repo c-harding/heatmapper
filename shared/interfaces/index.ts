@@ -25,3 +25,12 @@ export type {
 export type { default as Route, RouteStats } from './Route';
 export { SportType, sportTypes, sportGroups, routeTypeMap } from './SportType';
 export { default as TimeRange } from './TimeRange';
+export {
+  applyNetworkChange,
+  type ClusterName,
+  type ClusterNames,
+  type NetworkChange,
+  type NetworkData,
+  type NetworkProfile,
+  readNetworkChange,
+} from './Network';

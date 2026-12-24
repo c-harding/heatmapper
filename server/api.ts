@@ -5,6 +5,7 @@ import { sameOrigin } from './request-utils';
 import { ActivitiesHandler } from './routes/activities';
 import { CalendarHandler } from './routes/calendar';
 import { HookHandler } from './routes/hook';
+import { NetworkHandler } from './routes/network';
 import { getToken } from './routes/token';
 import { UserHandler } from './routes/user';
 import { type WebhookRelay } from './webhook-relay';
@@ -40,6 +41,10 @@ export default function apiRouter(domain: string, wsInstance: ws.Instance, relay
   router.get('/calendar/connect', calendarHandler.connect);
   router.patch('/calendar', ownPages, calendarHandler.update);
   router.delete('/calendar', ownPages, calendarHandler.delete);
+
+  const networkHandler = new NetworkHandler(domain);
+  router.get('/network', networkHandler.get);
+  router.post('/network', ownPages, networkHandler.post);
 
   const hookHandler = new HookHandler(domain, relay);
   router.post('/hook/relay/forwarded', hookHandler.forwarded);
