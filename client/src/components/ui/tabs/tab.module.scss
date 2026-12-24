@@ -9,6 +9,18 @@ $remaining-padding: calc(var(--form-inline-padding, 0px) - $taken-padding);
   display: grid;
   margin-inline-start: calc(-1 * $taken-padding);
   grid-template-columns: [tab] max-content [content] 1fr;
+
+  &.bare {
+    margin-inline-start: 0;
+
+    .content {
+      padding-inline-start: 0;
+    }
+
+    .heading {
+      flex: 1;
+    }
+  }
 }
 
 .uiVerticalTab {

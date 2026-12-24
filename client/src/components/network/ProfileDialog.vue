@@ -36,8 +36,6 @@ provideFilterTarget({
   saveable: false,
 });
 
-const openTab = ref('filter');
-
 const canDelete = computed(() => !isNew && networkStore.profiles.length > 1);
 
 function save() {
@@ -64,7 +62,7 @@ function remove() {
         <UITextField v-model="name" placeholder="Running and walking" />
       </label>
 
-      <UIVerticalTabContainer v-slot="{ makeTab }" v-model="openTab">
+      <UIVerticalTabContainer v-slot="{ makeTab }" bare>
         <SidebarFilter :tab="makeTab('filter')" />
       </UIVerticalTabContainer>
 
@@ -84,9 +82,6 @@ function remove() {
 }
 
 .form {
-  // As the sidebar form's, which the filter tab reaches back into
-  --form-inline-padding: 1rem;
-
   display: flex;
   flex-direction: column;
   gap: 1em;
@@ -95,9 +90,14 @@ function remove() {
 .name {
   display: flex;
   flex-direction: column;
-  gap: 0.25em;
+
+  // Closer to its label than its margin would put it, as the filter's fields are
+  > :last-child {
+    margin-block-start: 0.25rem;
+  }
 
   > span {
+    padding-inline: 0.5rem;
     font-size: 0.75em;
     font-weight: 600;
     color: var(--color-mid);

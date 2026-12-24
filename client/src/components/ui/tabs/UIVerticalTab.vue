@@ -42,7 +42,7 @@ const summary = computed(() =>
     :class="[style.uiVerticalTab, tab.isOpen && style.selected, isActive && style.active]"
     :aria-label="heading"
   >
-    <div :class="style.tab">
+    <div v-if="!tab.bare" :class="style.tab">
       <button :class="style.button" :title="heading" @click="tab.toggle()">
         <div :class="style.buttonContent">
           <slot name="icon"><UIIcon :icon inline /></slot>
@@ -52,7 +52,9 @@ const summary = computed(() =>
 
     <div :class="style.content">
       <div :class="style.summaryRow">
+        <span v-if="tab.bare" :class="style.heading">{{ heading }}</span>
         <button
+          v-else
           type="button"
           :class="style.headerButton"
           :aria-expanded="tab.isOpen"
