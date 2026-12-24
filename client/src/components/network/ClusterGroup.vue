@@ -58,7 +58,7 @@ function finishEditing(save: boolean) {
   // Enter both submits and, by taking the field away, blurs it
   if (!editing.value) return;
   editing.value = false;
-  if (save) networkStore.rename(cluster, draft.value);
+  if (save) void networkStore.rename(cluster, draft.value);
 }
 </script>
 
@@ -99,7 +99,7 @@ function finishEditing(save: boolean) {
     <template v-if="cluster.alsoNamed.length" #details>
       <div :class="$style.aliases">
         <span :class="$style.aliasesHeading">Also named</span>
-        <span v-for="alias of cluster.alsoNamed" :key="alias.anchor" :class="$style.alias">
+        <span v-for="alias of cluster.alsoNamed" :key="alias.key" :class="$style.alias">
           <button
             type="button"
             :class="$style.aliasName"

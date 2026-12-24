@@ -1,4 +1,6 @@
-import { type ClusterInput } from './cluster';
+import { type LatLng } from '@strava-heatmapper/shared/interfaces';
+
+import { type ClusterInput, type Clusters, type NamedPoint } from './cluster';
 import { type ClusterRequest, type ClusterResponse } from './cluster.worker';
 
 /** The rejection of a call that a later one replaced before it finished. */
@@ -9,58 +11,90 @@ export class SupersededError extends Error {
   }
 }
 
-let worker: Worker | undefined;
-let running: { request: number; reject: (reason: Error) => void } | undefined;
+const makeWorker = () =>
+  new Worker(new URL('./cluster.worker.ts', import.meta.url), { type: 'module' });
+
 let lastRequest = 0;
 
-/**
- * Cluster activities off the main thread.
- *
- * A call made while another is running stops that one, which rejects with a SupersededError, as
- * its answer would be out of date.
- */
-export function clusterInWorker(activities: readonly ClusterInput[]): Promise<string[][]> {
-  if (running) {
-    worker?.terminate();
-    worker = undefined;
-    running.reject(new SupersededError());
-    running = undefined;
-  }
+type Message = { type: 'cluster'; named: NamedPoint[] } | { type: 'centre' };
 
-  const current = (worker ??= new Worker(new URL('./cluster.worker.ts', import.meta.url), {
-    type: 'module',
-  }));
+/** Sends a request to a worker, and settles with its answer, or with `cancel`'s reason. */
+function ask(
+  worker: Worker,
+  activities: readonly ClusterInput[],
+  message: Message,
+  onCancel?: (cancel: (reason: Error) => void) => void,
+): Promise<ClusterResponse> {
   const request = ++lastRequest;
-
   return new Promise((resolve, reject) => {
     const done = () => {
-      current.removeEventListener('message', onMessage);
-      current.removeEventListener('error', onError);
-      if (running?.request === request) running = undefined;
+      worker.removeEventListener('message', onMessage);
+      worker.removeEventListener('error', onError);
     };
     const onMessage = ({ data }: MessageEvent<ClusterResponse>) => {
       if (data.request !== request) return;
       done();
-      resolve(data.clusters);
+      resolve(data);
     };
     const onError = (event: ErrorEvent) => {
       done();
       reject(new Error(event.message));
     };
-    current.addEventListener('message', onMessage);
-    current.addEventListener('error', onError);
-    running = {
-      request,
-      reject: (reason) => {
-        done();
-        reject(reason);
-      },
-    };
+    worker.addEventListener('message', onMessage);
+    worker.addEventListener('error', onError);
+    onCancel?.((reason) => {
+      done();
+      reject(reason);
+    });
 
-    const message: ClusterRequest = {
+    const sent: ClusterRequest = {
       request,
       activities: activities.map(({ id, map }) => ({ id, map })),
+      ...message,
     };
-    current.postMessage(message);
+    worker.postMessage(sent);
   });
+}
+
+let clusterWorker: Worker | undefined;
+let cancelRunning: ((reason: Error) => void) | undefined;
+
+/**
+ * Cluster activities off the main thread, and find the cluster each named point belongs to.
+ *
+ * A call made while another is running stops that one, which rejects with a SupersededError, as
+ * its answer would be out of date.
+ */
+export async function clusterInWorker(
+  activities: readonly ClusterInput[],
+  named: readonly NamedPoint[],
+): Promise<Clusters> {
+  if (cancelRunning) {
+    clusterWorker?.terminate();
+    clusterWorker = undefined;
+    cancelRunning(new SupersededError());
+  }
+  const worker = (clusterWorker ??= makeWorker());
+  let cancel: ((reason: Error) => void) | undefined;
+  try {
+    const response = await ask(worker, activities, { type: 'cluster', named: [...named] }, (c) => {
+      cancel = cancelRunning = c;
+    });
+    if (response.type !== 'cluster') throw new Error('Not an answer to clustering');
+    return response.clusters;
+  } finally {
+    if (cancelRunning === cancel) cancelRunning = undefined;
+  }
+}
+
+/** A worker of its own, so that clustering again does not stop it */
+let centreWorker: Worker | undefined;
+
+/** The point on a cluster's lines that the most of its activities pass near, off the main thread. */
+export async function centreInWorker(
+  activities: readonly ClusterInput[],
+): Promise<LatLng | undefined> {
+  const response = await ask((centreWorker ??= makeWorker()), activities, { type: 'centre' });
+  if (response.type !== 'centre') throw new Error('Not an answer to a centre');
+  return response.centre;
 }
