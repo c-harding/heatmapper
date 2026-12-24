@@ -541,6 +541,7 @@ export const useActivityStore = defineStore('activity', () => {
 
     mapItems: visibleMapItems,
     allMapItems,
+    allActivities,
     backgroundMapItems,
     availableSports,
 

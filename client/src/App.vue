@@ -8,9 +8,14 @@ import CollapsibleSidebar from './components/sidebar/CollapsibleSidebar.vue';
 import SidebarContent from './components/sidebar/SidebarContent.vue';
 import { SELECTED_SIDEBAR_ITEM_SELECTOR } from './components/sidebar/SidebarItem.vue';
 import { useActivityStore } from './stores/ActivityStore';
+import { useNetworkStore } from './stores/NetworkStore';
 import { useSelectionStore } from './stores/SelectionStore';
 
-const { routes: routesInUrl = false } = defineProps<{ routes: boolean }>();
+const { routes: routesInUrl = false, network = false } = defineProps<{
+  routes: boolean;
+  /** Whether this is the network page, of activities joined up into clusters */
+  network?: boolean;
+}>();
 
 const router = useRouter();
 
@@ -19,6 +24,16 @@ const map = ref<typeof MapView>();
 const activityStore = useActivityStore();
 
 const selectionStore = useSelectionStore();
+
+const networkStore = useNetworkStore();
+
+watch(
+  () => network,
+  (isNetwork) => {
+    networkStore.active = isNetwork;
+  },
+  { immediate: true },
+);
 
 watch(
   [() => routesInUrl],
@@ -75,7 +90,11 @@ defineExpose({ mapItems: activityStore.mapItems });
 <template>
   <div id="app">
     <CollapsibleSidebar v-model:minimised="minimised" @scroll-down="scrollToSelected()">
-      <SidebarContent @zoom-to-selected="zoomToSelected" @scroll-to-selected="scrollToSelected" />
+      <SidebarContent
+        :network
+        @zoom-to-selected="zoomToSelected"
+        @scroll-to-selected="scrollToSelected"
+      />
     </CollapsibleSidebar>
     <Suspense>
       <MapView

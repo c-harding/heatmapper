@@ -4,11 +4,13 @@ import { computed, reactive, ref } from 'vue';
 import { groupMapItems } from '@/utils/groupMapItems';
 
 import { type MapItemGroup, useActivityStore } from './ActivityStore';
+import { useNetworkStore } from './NetworkStore';
 
 export type SelectionUpdateSource = 'map' | 'list' | 'options';
 
 export const useSelectionStore = defineStore('selection', () => {
   const activityStore = useActivityStore();
+  const networkStore = useNetworkStore();
 
   const multiSelectionMode = ref(false);
 
@@ -29,6 +31,7 @@ export const useSelectionStore = defineStore('selection', () => {
   });
 
   const visibleItems = computed(() => {
+    if (networkStore.active) return networkStore.activities;
     const selection = lockedSelection.value;
     return selection
       ? activityStore.mapItems.filter((item) => selection.has(item.id))

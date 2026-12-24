@@ -20,6 +20,15 @@ const emit = defineEmits<{
   zoomToSelected: [];
 }>();
 
+defineSlots<{
+  /** In place of the group's date */
+  name?: () => unknown;
+  /** Controls at the end of the header */
+  actions?: () => unknown;
+  /** Above the items, while they are shown */
+  details?: () => unknown;
+}>();
+
 const isExpanded = useExpandableGroup();
 
 const nameId = useId();
@@ -109,14 +118,21 @@ function clickGroup(e: MouseEvent) {
         <UIIcon icon="keyboard_arrow_right" :rotation="isExpanded ? 90 : 0" />
       </button>
       <div :class="$style.sideBarGroupInfo">
-        <div :id="nameId" :class="$style.sidebarGroupHeaderName" v-text="group.date" />
+        <div :id="nameId" :class="$style.sidebarGroupHeaderName">
+          <slot name="name">{{ group.date }}</slot>
+        </div>
         <SidebarItemCount :counts="group.stats" />
         <SidebarItemStats :item="group.stats" />
       </div>
+      <slot name="actions" />
     </div>
     <Transition>
       <div v-if="isExpanded" :class="$style.sidebarGroupItems">
-        <SidebarItemList :items="group.items" @zoom-to-selected="emit('zoomToSelected')" />
+        <!-- One child, as the rows animate open around it -->
+        <div>
+          <slot name="details" />
+          <SidebarItemList :items="group.items" @zoom-to-selected="emit('zoomToSelected')" />
+        </div>
       </div>
     </Transition>
   </div>

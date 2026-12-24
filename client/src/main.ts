@@ -9,6 +9,7 @@ import App from '@/App.vue';
 const routes = [
   { path: '/', component: App, props: { routes: false } },
   { path: '/routes', component: App, props: { routes: true } },
+  { path: '/network', component: App, props: { routes: false, network: true } },
 ];
 
 const router = createRouter({
