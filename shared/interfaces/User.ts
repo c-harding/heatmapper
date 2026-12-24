@@ -32,8 +32,16 @@ export interface CalendarStatus {
   range: CalendarRange;
 }
 
+/** What the browser's Strava login lets the app see */
+export interface Permissions {
+  activities: boolean;
+  privateActivities: boolean;
+  privateRoutes: boolean;
+}
+
 export default interface UserInfo extends BaseUser {
   sessionCount: number;
+  permissions: Permissions;
   calendarUrls?: CalendarUrls;
   calendarStatus?: CalendarStatus;
 }
@@ -51,5 +59,7 @@ export function userCacheToUserInfo(user: UserCache): UserInfo {
     image62: user.image62,
     image124: user.image124,
     sessionCount: user.sessions.length + (user.calendarSession ? 1 : 0),
+    // Filled in from the session asking, as the record is the athlete's
+    permissions: { activities: true, privateActivities: true, privateRoutes: true },
   };
 }

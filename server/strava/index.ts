@@ -43,6 +43,7 @@ export class Strava {
     const user = await this.rawApi.getUserCache();
     return {
       ...userCacheToUserInfo(user),
+      permissions: await this.rawApi.permissions(),
       calendarUrls: this.calendarUrlsFor(user.calendarSession),
       calendarStatus: user.calendarSession ? await RawStravaApi.calendarStatus(user.calendarSession) : undefined,
     };
@@ -158,6 +159,11 @@ export class Strava {
   /** Asks the browser to log in with Strava, keeping this session */
   logIn(): Promise<void> {
     return this.rawApi.getAccessTokenFromBrowser();
+  }
+
+  /** Asks Strava again for this session's permissions, on its consent page, keeping the session */
+  authorise(): Promise<void> {
+    return this.rawApi.getAccessTokenFromBrowser({ consent: true, fresh: true });
   }
 
   createCalendar(again = false): Promise<string> {

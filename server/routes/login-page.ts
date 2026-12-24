@@ -34,7 +34,7 @@ const pages: Record<LoginFailure | 'logged-in', { status: number; title: string;
   'signed-out': {
     status: 401,
     title: 'Sign in again',
-    text: 'You are no longer signed in to Heatmapper. Close this window, sign in again, and then create the calendar link.',
+    text: 'You are no longer signed in to Heatmapper. Close this window, sign in again, and then try again.',
   },
   failed: {
     status: 400,

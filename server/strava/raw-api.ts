@@ -9,6 +9,7 @@ import {
   type CalendarProblem,
   type CalendarRange,
   type CalendarStatus,
+  type Permissions,
   type UserCache,
 } from '@strava-heatmapper/shared/interfaces';
 import { readFile } from 'fs/promises';
@@ -78,6 +79,13 @@ export interface CalendarOptions {
 
 /** Whether a login's scopes let it see activities */
 const allowsActivities = (scope: string[]) => scope.includes('activity:read') || scope.includes('activity:read_all');
+
+/** What a login's scopes let it see. Sessions from before scopes were kept are taken to allow what they asked for. */
+const permissionsOf = (scope: string[] | undefined): Permissions => ({
+  activities: !scope || allowsActivities(scope),
+  privateActivities: !scope || scope.includes('activity:read_all'),
+  privateRoutes: !scope || scope.includes('read_all'),
+});
 
 /** Whether Strava refused a refresh token, rather than failing to answer or refusing this app */
 export const isRefusedRefresh = (e: unknown) =>
@@ -351,8 +359,17 @@ export default class RawStravaApi {
     return data;
   }
 
-  /** Asks the browser to log in with Strava, on its consent page even if Strava would skip it when `consent` is set */
-  async getAccessTokenFromBrowser(consent = false): Promise<void> {
+  /** What this session's Strava login lets it see */
+  async permissions(): Promise<Permissions> {
+    return permissionsOf((await this.loadCache()).stravaScope);
+  }
+
+  /**
+   * Asks the browser to log in with Strava, on its consent page even if Strava would skip it when
+   * `consent` is set. Unless `fresh`, a failed login is waited on again, as the app's login prompt
+   * keeps its address; a `fresh` one comes from a window opened for each attempt.
+   */
+  async getAccessTokenFromBrowser({ consent = false, fresh = false } = {}): Promise<void> {
     if (!this.loginCallback) throw new CannotLogin('requestLogin is null');
     const awaitLogin = () =>
       addCallback(this.token, { signal: this.abortSignal }, (oauthResponse) => {
@@ -380,12 +397,10 @@ export default class RawStravaApi {
         // A closed request cannot log in, and retrying would only wait on it again
         if (this.abortSignal?.aborted) throw e;
         if (continueAfterLogin) {
-          await this.getAccessTokenFromBrowser(consent);
+          await this.getAccessTokenFromBrowser({ consent, fresh });
           return;
         }
-        // The app's login prompt keeps the address it was given, so waits on it again. A
-        // calendar's login window asks afresh each time.
-        if (e instanceof LoginTimeout || this.sessionType === SessionType.CALENDAR) return;
+        if (e instanceof LoginTimeout || fresh) return;
         login = awaitLogin();
       }
     }
@@ -533,7 +548,7 @@ export default class RawStravaApi {
       stravaAthlete,
     );
     // Asked for again, Strava shows its consent page even to an app it knows, so that more can be allowed
-    await calendar.getAccessTokenFromBrowser(again);
+    await calendar.getAccessTokenFromBrowser({ consent: again, fresh: true });
     // Reached only once the login has failed, after its request was answered
     throw new CannotLogin('The calendar could not log in');
   }

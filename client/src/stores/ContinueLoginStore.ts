@@ -6,6 +6,8 @@ import {
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 
+import { TooltipError } from '@/components/tooltip/TooltipError';
+
 export type ContinueLogin = (keepSignedIn: boolean) => void;
 
 /** What asked for a login: each can only prove its own login has gone through */
@@ -21,6 +23,36 @@ export const isLoginFailure = (data: unknown): data is LoginFailedMessage =>
   typeof data === 'object' &&
   data !== null &&
   (data as Partial<LoginFailedMessage>).type === 'heatmapper:login-failed';
+
+const POPUP_BLOCKED = 'Cannot open the Strava login, please allow pop-ups for this site';
+
+/** Hears the reporting login window that is open, if any */
+let reportListener: ((e: MessageEvent<unknown>) => void) | undefined;
+
+/**
+ * Opens a login window that reports how it went, as the calendar's and the permissions' do, and
+ * resolves once it has: to the failure, if it failed. Must be called in a click, for the browser to
+ * allow the window. A window opened later takes over from one still open.
+ */
+export function openReportingLoginWindow(url: string): Promise<LoginFailure | undefined> {
+  const popup = openLoginWindow(url);
+  if (!popup) return Promise.reject(new TooltipError(POPUP_BLOCKED, { timeout: 0 }));
+  if (reportListener) window.removeEventListener('message', reportListener);
+  return new Promise((resolve) => {
+    const listener = (e: MessageEvent<unknown>) => {
+      if (e.source !== popup || e.origin !== window.location.origin) return;
+      const failure = isLoginFailure(e.data) ? e.data.reason : undefined;
+      if (e.data !== 'heatmapper:logged-in' && !failure) return;
+      window.removeEventListener('message', listener);
+      reportListener = undefined;
+      // The window stays open, showing what went wrong, until told it has been shown here
+      if (failure) popup.postMessage(LOGIN_FAILURE_SHOWN, window.location.origin);
+      resolve(failure);
+    };
+    reportListener = listener;
+    window.addEventListener('message', listener);
+  });
+}
 
 /** What to tell of each way a browser's login can fail, unless it needs no telling */
 const failureMessages: Record<LoginFailure, string | undefined> = {
@@ -131,10 +163,7 @@ export const useContinueLoginStore = defineStore('continueLogin', () => {
       failure.value = undefined;
       const popup = openLoginWindow(location);
       if (popup) popups.set(token, popup);
-      else
-        failure.value = {
-          message: 'Cannot open the Strava login, please allow pop-ups for this site',
-        };
+      else failure.value = { message: POPUP_BLOCKED };
     };
 
     return new Promise<string>((resolve) => {
