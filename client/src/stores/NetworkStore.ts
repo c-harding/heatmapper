@@ -3,7 +3,10 @@ import {
   applyNetworkChange,
   type ClusterName,
   type ClusterNames,
+  MAX_NAMES_PER_PROFILE,
+  MAX_PROFILES,
   type NetworkData,
+  withinNetworkLimits,
 } from '@strava-heatmapper/shared/interfaces';
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
@@ -145,6 +148,12 @@ export const useNetworkStore = defineStore('network', () => {
           if (response && response.status !== 401) {
             console.error('Could not sync networks', response.status, await response.text());
           }
+          // Refused as they are, they would be refused again
+          if (response?.status === 400) {
+            pending.value.splice(0, sending.length);
+            syncAgain = true;
+            continue;
+          }
           return;
         }
         const body = (await response.json()) as Record<string, unknown>;
@@ -161,7 +170,9 @@ export const useNetworkStore = defineStore('network', () => {
         }
         profiles.value = server.profiles;
         names.value = server.names;
-        for (const change of pending.value) applyNetworkChange(data(), change);
+        for (const change of pending.value) {
+          if (withinNetworkLimits(data(), change)) applyNetworkChange(data(), change);
+        }
         if (pending.value.length) syncAgain = true;
       } while (syncAgain);
     } catch (cause) {
@@ -173,8 +184,9 @@ export const useNetworkStore = defineStore('network', () => {
 
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /** Makes a change here, and sends it to the server shortly. */
+  /** Makes a change here, and sends it to the server shortly, unless it goes past a limit. */
   function change(made: StoredNetworkChange) {
+    if (!withinNetworkLimits(data(), made)) return;
     applyNetworkChange(data(), made);
     pending.value.push(made);
     clearTimeout(syncTimer);
@@ -303,6 +315,13 @@ export const useNetworkStore = defineStore('network', () => {
     change({ type: 'name', profile, anchor, name });
   }
 
+  const canAddProfile = computed(() => profiles.value.length < MAX_PROFILES);
+
+  /** Whether the active profile has room for another named cluster */
+  const canName = computed(
+    () => Object.keys(names.value[result.value.profile] ?? {}).length < MAX_NAMES_PER_PROFILE,
+  );
+
   /** Name a cluster, or take its name away with a blank one. */
   function rename(cluster: NetworkCluster, name: string) {
     const { profile } = result.value;
@@ -354,6 +373,8 @@ export const useNetworkStore = defineStore('network', () => {
     clusters,
     names,
     pending,
+    canAddProfile,
+    canName,
 
     clusterOf,
     rename,

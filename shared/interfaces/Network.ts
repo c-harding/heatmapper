@@ -29,6 +29,35 @@ export type NetworkChange<Filter = Record<string, unknown>> =
   /** Name a cluster in a profile, or, with null, take the name away */
   | { type: 'name'; profile: string; anchor: string; name: ClusterName | null };
 
+/** The most profiles an athlete may keep */
+export const MAX_PROFILES = 5;
+/** The most characters in the name of a profile or a cluster */
+export const MAX_NAME_LENGTH = 100;
+/** The most named clusters a profile may keep */
+export const MAX_NAMES_PER_PROFILE = 1000;
+
+/** Whether a change keeps the data within its limits, as one that adds nothing always does. */
+export function withinNetworkLimits<Filter>(
+  data: NetworkData<Filter>,
+  change: NetworkChange<Filter>,
+): boolean {
+  switch (change.type) {
+    case 'profile':
+      return (
+        data.profiles.length < MAX_PROFILES ||
+        data.profiles.some(({ id }) => id === change.profile.id)
+      );
+    case 'deleteProfile':
+      return true;
+    case 'name': {
+      const names = data.names[change.profile] ?? {};
+      return (
+        !change.name || change.anchor in names || Object.keys(names).length < MAX_NAMES_PER_PROFILE
+      );
+    }
+  }
+}
+
 /** Applies a change to the data in place. */
 export function applyNetworkChange<Filter>(
   data: NetworkData<Filter>,
@@ -60,7 +89,6 @@ export function applyNetworkChange<Filter>(
 }
 
 const MAX_ID_LENGTH = 64;
-const MAX_NAME_LENGTH = 200;
 const MAX_FILTER_LENGTH = 4096;
 
 function isObject(value: unknown): value is Record<string, unknown> {

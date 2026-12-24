@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { MAX_PROFILES } from '@strava-heatmapper/shared/interfaces';
 import { computed, ref } from 'vue';
 
 import { type NetworkProfile, useNetworkStore } from '@/stores/NetworkStore';
 
 import LoadControls from '../sidebar/LoadControls.vue';
+import ErrorTooltip from '../tooltip/ErrorTooltip.vue';
+import { useErrorTooltip } from '../tooltip/useErrorTooltip';
 import UIButton from '../ui/UIButton.vue';
 import UIDropdown from '../ui/UIDropdown.vue';
 import UIIcon from '../ui/UIIcon.vue';
@@ -30,11 +33,22 @@ const dialogOpen = computed({
 /** Changed to redraw the dropdown, which would otherwise go on showing "New profile…" */
 const dropdownKey = ref(0);
 
+const {
+  targetRef: profileLabel,
+  errorMessage: warning,
+  dismissLast,
+  showError,
+} = useErrorTooltip();
+
 const chosenProfile = computed({
   get: () => networkStore.activeProfile.id,
   set: (id: string | undefined) => {
     if (id === NEW_PROFILE) {
-      editing.value = { profile: networkStore.draftProfile(), isNew: true };
+      if (networkStore.canAddProfile) {
+        editing.value = { profile: networkStore.draftProfile(), isNew: true };
+      } else {
+        showError(`Up to ${MAX_PROFILES} profiles can be kept: delete one to make another`);
+      }
       dropdownKey.value += 1;
     } else if (id) {
       networkStore.activeProfileId = id;
@@ -59,7 +73,7 @@ function editProfile() {
     <LoadControls />
 
     <div :class="$style.profile">
-      <label :class="$style.profileLabel">
+      <label ref="profileLabel" :class="$style.profileLabel">
         <span>Profile</span>
         <UIDropdown :key="dropdownKey" v-model="chosenProfile" :options="profileOptions" />
       </label>
@@ -68,6 +82,8 @@ function editProfile() {
 
     <p v-if="networkStore.error" :class="$style.status">{{ networkStore.error }}</p>
     <p v-else-if="networkStore.clustering" :class="$style.status">Finding networks…</p>
+
+    <ErrorTooltip :errorMessage="warning" @dismiss="dismissLast" />
 
     <ProfileDialog
       v-if="editing"

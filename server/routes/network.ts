@@ -4,6 +4,7 @@ import {
   type NetworkChange,
   type NetworkData,
   readNetworkChange,
+  withinNetworkLimits,
 } from '@strava-heatmapper/shared/interfaces';
 import { type Request, type RequestHandler } from 'express';
 import { readFile } from 'fs/promises';
@@ -52,7 +53,11 @@ export class NetworkHandler {
     }
   };
 
-  /** Applies the changes sent, in order, and answers with the data they leave */
+  /**
+   * Applies the changes sent, in order, and answers with the data they leave. One that would go
+   * past a limit is left out, as another browser may have reached it first, and the sender takes
+   * on the data without it.
+   */
   readonly post: RequestHandler = async (req, res) => {
     const { changes } = (req.body ?? {}) as { changes?: unknown };
     let parsed: NetworkChange[];
@@ -72,7 +77,9 @@ export class NetworkHandler {
     }
     try {
       const data = await updateFile<NetworkData>(networkFile(athlete), emptyData, (data) => {
-        for (const change of parsed) applyNetworkChange(data, change);
+        for (const change of parsed) {
+          if (withinNetworkLimits(data, change)) applyNetworkChange(data, change);
+        }
         if (JSON.stringify(data).length > MAX_SIZE) throw new TooLarge();
       });
       res.send(data);

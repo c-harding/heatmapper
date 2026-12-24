@@ -32,5 +32,9 @@ export {
   type NetworkChange,
   type NetworkData,
   type NetworkProfile,
+  MAX_NAME_LENGTH,
+  MAX_NAMES_PER_PROFILE,
+  MAX_PROFILES,
   readNetworkChange,
+  withinNetworkLimits,
 } from './Network';

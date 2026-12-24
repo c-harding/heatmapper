@@ -217,4 +217,64 @@ test.describe('network', () => {
       await other.context.close();
     }
   });
+
+  test('profiles, names and named clusters are limited', async () => {
+    // The profile kept by the browser before has reached this one too
+    await page.reload();
+    await expect(profile(page).locator('option')).toHaveText([
+      'All activities',
+      'Runs',
+      'Kept',
+      'New profile…',
+    ]);
+
+    for (const name of ['Fourth', 'Fifth']) {
+      await profile(page).selectOption({ label: 'New profile…' });
+      const dialog = page.getByRole('dialog');
+      const field = dialog.getByPlaceholder('Running and walking');
+      await field.fill(name.padEnd(150, '!'));
+      await expect(field).toHaveValue(name.padEnd(100, '!'));
+      await expect(dialog.getByRole('alert')).toHaveText(/up to 100 characters/);
+      await dialog.getByRole('button', { name: 'Save' }).click();
+    }
+    await profile(page).selectOption({ label: 'New profile…' });
+    await expect(page.getByRole('alert').filter({ hasText: 'Up to 5 profiles' })).toBeVisible();
+    // Nothing is left of the dialogs' warnings
+    await expect(page.getByRole('alert')).toHaveCount(1);
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    // Nor does the server take a sixth from elsewhere
+    await page.evaluate(() =>
+      fetch('/api/network', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: [{ type: 'profile', profile: { id: 'sixth', name: 'Sixth', filter: {} } }],
+        }),
+      }),
+    );
+    expect((await serverData(page)).profiles).toHaveLength(5);
+
+    // Nor more than 1,000 named clusters in a profile, in requests of up to 500 changes
+    const counts = await page.evaluate(async () => {
+      const send = (from: number, to: number) =>
+        fetch('/api/network', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            changes: Array.from({ length: to - from }, (_, i) => ({
+              type: 'name',
+              profile: 'sixth-names',
+              anchor: String(from + i),
+              name: { name: `Cluster ${from + i}`, created: from + i },
+            })),
+          }),
+        }).then((response) => response.json() as Promise<NetworkData>);
+      await send(0, 500);
+      await send(500, 1000);
+      const last = await send(1000, 1001);
+      return Object.keys(last.names['sixth-names']).length;
+    });
+    expect(counts).toBe(1000);
+  });
 });
