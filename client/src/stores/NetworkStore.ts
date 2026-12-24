@@ -256,9 +256,9 @@ export const useNetworkStore = defineStore('network', () => {
       const [name, ...alsoNamed] = items
         .flatMap((item) => {
           const entry = profileNames[item.id];
-          return entry ? [{ anchor: item.id, name: entry.name, size: entry.size }] : [];
+          return entry ? [{ anchor: item.id, name: entry.name, created: entry.created }] : [];
         })
-        .sort((a, b) => b.size - a.size)
+        .sort((a, b) => a.created - b.created || a.anchor.localeCompare(b.anchor))
         .map(({ anchor, name }) => ({ anchor, name }));
       found.push({
         items,
@@ -282,20 +282,6 @@ export const useNetworkStore = defineStore('network', () => {
       });
     }
     return found;
-  });
-
-  // A name alone in its cluster takes on the cluster's size, so that it wins over a smaller
-  // cluster's name once the two join
-  watch(clusters, (list) => {
-    const { profile } = result.value;
-    const profileNames = names.value[profile];
-    if (!profileNames) return;
-    for (const { name, alsoNamed, items } of list) {
-      const stored = name && !alsoNamed.length && profileNames[name.anchor];
-      if (stored && stored.size !== items.length) {
-        setName(profile, name.anchor, { ...stored, size: items.length });
-      }
-    }
   });
 
   /** The activities of each activity's cluster, which is itself alone where it connects to none */
@@ -323,8 +309,8 @@ export const useNetworkStore = defineStore('network', () => {
     const anchor = cluster.name?.anchor ?? cluster.anchor;
     if (!anchor) return;
     const trimmed = name.trim();
-    const size = Math.max(names.value[profile]?.[anchor]?.size ?? 0, cluster.items.length);
-    setName(profile, anchor, trimmed ? { name: trimmed, size } : null);
+    const created = names.value[profile]?.[anchor]?.created ?? Date.now();
+    setName(profile, anchor, trimmed ? { name: trimmed, created } : null);
   }
 
   /** Show one of the names a cluster is also known by in place of its own. */

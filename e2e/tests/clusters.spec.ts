@@ -47,7 +47,7 @@ async function openNetwork(
 
 interface NetworkData {
   profiles: { id: string; name: string }[];
-  names: Record<string, Record<string, { name: string; size: number }>>;
+  names: Record<string, Record<string, { name: string; created: number }>>;
 }
 
 /** What the server keeps of this browser's athlete's profiles and names */
@@ -140,7 +140,8 @@ test.describe('network', () => {
         type: 'name',
         profile: active ?? profiles[0].id,
         anchor,
-        name: { name: 'Old loops', size: 1 },
+        // Named after the cluster's own, so it gives way
+        name: { name: 'Old loops', created: Date.now() },
       };
       await fetch('/api/network', {
         method: 'POST',
@@ -208,7 +209,8 @@ test.describe('network', () => {
         .poll(async () => (await serverData(other.page)).profiles.map(({ name }) => name))
         .toContain('Kept');
       expect((await serverData(other.page)).names.kept).toEqual({
-        [activities[1].id_str]: { name: 'Kept loops', size: 1 },
+        // Kept from before names had a time, as the earliest
+        [activities[1].id_str]: { name: 'Kept loops', created: 0 },
       });
       await expect(profile(other.page).locator('option')).toContainText(['All activities', 'Kept']);
     } finally {
