@@ -277,4 +277,24 @@ test.describe('network', () => {
     });
     expect(counts).toBe(1000);
   });
+
+  test('deleting a profile asks first, saying what goes with it', async () => {
+    await profile(page).selectOption({ label: 'Runs' });
+    await page.getByRole('button', { name: 'Edit profile' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+
+    const confirm = page.getByRole('dialog').filter({ hasText: 'Delete “Runs”?' });
+    await expect(confirm).toContainText('It has no named clusters.');
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(page.getByRole('dialog').filter({ hasText: 'Edit profile' })).toBeVisible();
+
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+    await confirm.getByRole('button', { name: 'Delete profile' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(profile(page).locator('option')).not.toContainText(['Runs']);
+    await expect
+      .poll(async () => (await serverData(page)).profiles.map(({ name }) => name))
+      .not.toContain('Runs');
+  });
 });
