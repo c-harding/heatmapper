@@ -112,4 +112,29 @@ test.describe('network', () => {
     await expect(totals(page)).toHaveText(activitiesText(activities.length));
     await expect(clusters(page).first()).toContainText('Home loops');
   });
+
+  test('a name the cluster is also known by can be forgotten', async () => {
+    // A second name in the same cluster, as when two named clusters join
+    await page.evaluate((anchor) => {
+      const { profiles, active } = JSON.parse(localStorage.getItem('networkProfiles')!);
+      const names = JSON.parse(localStorage.getItem('clusterNames')!);
+      const profile = active ?? profiles[0].id;
+      names[profile][anchor] = { name: 'Old loops', size: 1 };
+      localStorage.setItem('clusterNames', JSON.stringify(names));
+    }, activities[0].id_str);
+    await page.reload();
+
+    const first = clusters(page).first();
+    await first
+      .getByRole('button', { name: /Home loops/ })
+      .first()
+      .click();
+    await expect(first.getByText('Also named')).toBeVisible();
+    await first.getByRole('button', { name: 'Forget the name Old loops' }).click();
+    await expect(first.getByText('Also named')).toBeHidden();
+    await expect(first).toContainText('Home loops');
+
+    await page.reload();
+    await expect(clusters(page).first()).not.toContainText('Old loops');
+  });
 });

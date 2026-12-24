@@ -221,6 +221,11 @@ export const useNetworkStore = defineStore('network', () => {
     [current.name, other.name] = [other.name, current.name];
   }
 
+  /** Forget a name a cluster is also known by. */
+  function forgetAlias(alias: ClusterAlias) {
+    delete namesOf(result.value.profile)[alias.anchor];
+  }
+
   /** A profile not yet saved, starting from the filter on the activities page */
   function draftProfile(): NetworkProfile {
     return makeProfile('', { ...activityStore.liveFilterModel });
@@ -253,6 +258,7 @@ export const useNetworkStore = defineStore('network', () => {
     clusterOf,
     rename,
     preferAlias,
+    forgetAlias,
     draftProfile,
     saveProfile,
     deleteProfile,
