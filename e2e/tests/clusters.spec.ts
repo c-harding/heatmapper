@@ -27,12 +27,8 @@ const profile = (page: Page) =>
   page.locator('label').filter({ hasText: 'Profile' }).locator('select');
 
 /** A browser of its own, signed in, with its activities loaded, on the network page */
-async function openNetwork(
-  browser: Browser,
-  prepare?: (context: BrowserContext) => Promise<unknown>,
-) {
+async function openNetwork(browser: Browser) {
   const context = await newContext(browser, CONTEXT_OPTIONS);
-  await prepare?.(context);
   const page = await context.newPage();
   await page.goto('/');
   await loadButton(page).click();
@@ -47,7 +43,7 @@ async function openNetwork(
 
 interface NetworkData {
   profiles: { id: string; name: string }[];
-  names: Record<string, Record<string, { name: string; created: number }>>;
+  names: Record<string, Record<string, { name: string; created: number; at: [number, number] }>>;
 }
 
 /** What the server keeps of this browser's athlete's profiles and names */
@@ -96,10 +92,26 @@ test.describe('network', () => {
   });
 
   test('a name stays with its cluster across a reload', async () => {
+    // Nothing is kept for the athlete before they name something
+    expect(await serverData(page)).toEqual({ profiles: [], names: {} });
+
     await clusters(page).first().getByRole('button', { name: 'Name this cluster' }).click();
     await page.getByRole('textbox', { name: 'Cluster name' }).fill('Home loops');
     await page.keyboard.press('Enter');
     await expect(clusters(page).first()).toContainText('Home loops');
+
+    // Then the profile goes with the name, which is kept at a point rather than an activity
+    await expect
+      .poll(async () => (await serverData(page)).profiles.map(({ name }) => name))
+      .toEqual(['All activities']);
+    const [names] = Object.values((await serverData(page)).names);
+    expect(Object.values(names)).toEqual([
+      {
+        name: 'Home loops',
+        created: expect.any(Number),
+        at: [expect.any(Number), expect.any(Number)],
+      },
+    ]);
 
     await page.reload();
     await expect(clusters(page).first()).toContainText('Home loops');
@@ -134,21 +146,25 @@ test.describe('network', () => {
 
   test('a name the cluster is also known by can be forgotten', async () => {
     // A second name in the same cluster, as when two named clusters join
-    await page.evaluate(async (anchor) => {
-      const { profiles, active } = JSON.parse(localStorage.getItem('networkProfiles')!);
-      const change = {
-        type: 'name',
-        profile: active ?? profiles[0].id,
-        anchor,
-        // Named after the cluster's own, so it gives way
-        name: { name: 'Old loops', created: Date.now() },
-      };
-      await fetch('/api/network', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ changes: [change] }),
-      });
-    }, activities[0].id_str);
+    const [[profileId, names]] = Object.entries((await serverData(page)).names);
+    const [{ at }] = Object.values(names);
+    await page.evaluate(
+      async ({ profile, at }) => {
+        const change = {
+          type: 'name',
+          profile,
+          key: 'old',
+          // At the same point, and named after the cluster's own, so it gives way
+          name: { name: 'Old loops', created: Date.now(), at },
+        };
+        await fetch('/api/network', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ changes: [change] }),
+        });
+      },
+      { profile: profileId, at },
+    );
     await page.reload();
 
     const first = clusters(page).first();
@@ -189,46 +205,14 @@ test.describe('network', () => {
     await expect(clusters(page).first()).toContainText('Local loops');
   });
 
-  test('a browser that kept names before the server did sends them', async ({ browser }) => {
-    const other = await openNetwork(browser, (context) =>
-      context.addInitScript((anchor) => {
-        // Before the first page only, as the app keeps its own from then on
-        if (localStorage.getItem('networkProfiles')) return;
-        localStorage.setItem(
-          'networkProfiles',
-          JSON.stringify({ profiles: [{ id: 'kept', name: 'Kept', filter: {} }], active: 'kept' }),
-        );
-        localStorage.setItem(
-          'clusterNames',
-          JSON.stringify({ kept: { [anchor]: { name: 'Kept loops', size: 1 } } }),
-        );
-      }, activities[1].id_str),
-    );
-    try {
-      await expect
-        .poll(async () => (await serverData(other.page)).profiles.map(({ name }) => name))
-        .toContain('Kept');
-      expect((await serverData(other.page)).names.kept).toEqual({
-        // Kept from before names had a time, as the earliest
-        [activities[1].id_str]: { name: 'Kept loops', created: 0 },
-      });
-      await expect(profile(other.page).locator('option')).toContainText(['All activities', 'Kept']);
-    } finally {
-      await other.context.close();
-    }
-  });
-
   test('profiles, names and named clusters are limited', async () => {
-    // The profile kept by the browser before has reached this one too
-    await page.reload();
     await expect(profile(page).locator('option')).toHaveText([
       'All activities',
       'Runs',
-      'Kept',
       'New profile…',
     ]);
 
-    for (const name of ['Fourth', 'Fifth']) {
+    for (const name of ['Third', 'Fourth', 'Fifth']) {
       await profile(page).selectOption({ label: 'New profile…' });
       const dialog = page.getByRole('dialog');
       const field = dialog.getByPlaceholder('Running and walking');
@@ -265,8 +249,8 @@ test.describe('network', () => {
             changes: Array.from({ length: to - from }, (_, i) => ({
               type: 'name',
               profile: 'sixth-names',
-              anchor: String(from + i),
-              name: { name: `Cluster ${from + i}`, created: from + i },
+              key: String(from + i),
+              name: { name: `Cluster ${from + i}`, created: from + i, at: [0, 0] },
             })),
           }),
         }).then((response) => response.json() as Promise<NetworkData>);

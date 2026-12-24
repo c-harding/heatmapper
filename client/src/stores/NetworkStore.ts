@@ -3,6 +3,7 @@ import {
   applyNetworkChange,
   type ClusterName,
   type ClusterNames,
+  type LatLng,
   MAX_NAMES_PER_PROFILE,
   MAX_PROFILES,
   type NetworkData,
@@ -12,7 +13,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 
 import { allFilterFields, type FilterModel, makeMapItemFilter } from '@/types/FilterModel';
-import { clusterInWorker, SupersededError } from '@/utils/network/clusterInWorker';
+import { centreInWorker, clusterInWorker, SupersededError } from '@/utils/network/clusterInWorker';
 import { combineStats } from '@/utils/stats';
 import {
   loadClusterNames,
@@ -33,15 +34,17 @@ import { useUserStore } from './UserStore';
 export type NetworkProfile = StoredNetworkProfile;
 
 export interface ClusterAlias {
-  /** The activity the name is kept against */
-  anchor: string;
+  /** The key the name is kept under */
+  key: string;
   name: string;
 }
 
 export interface NetworkCluster extends MapItemGroup {
-  /** The oldest activity, which a new name is kept against; none for the disconnected */
-  anchor?: string;
-  /** The name shown, and the activity it is kept against */
+  /** The oldest activity, which tells clusters apart in a list; none for the disconnected */
+  id?: string;
+  /** Its place among the groups of the clustering it came from; none for the disconnected */
+  group?: number;
+  /** The name shown, and the key it is kept under */
   name?: ClusterAlias;
   /** Names of clusters that have since joined this one */
   alsoNamed: ClusterAlias[];
@@ -53,6 +56,10 @@ interface ClusterResult {
   profile: string;
   activities: readonly Activity[];
   groups: readonly string[][];
+  /** The group each name belongs to, by its key */
+  placed: Readonly<Record<string, number>>;
+  /** The names looked for, placed or not */
+  looked: ReadonlySet<string>;
 }
 
 /** How long to wait for more activities while they are loading, before clustering again */
@@ -86,9 +93,16 @@ export const useNetworkStore = defineStore('network', () => {
     () =>
       profiles.value.find((profile) => profile.id === activeProfileId.value) ?? profiles.value[0],
   );
+  /** The profiles the server had when last asked; the others stay here until they are used */
+  const saved = ref<string[]>(stored?.saved ?? []);
   watch(
-    [profiles, activeProfile],
-    () => saveNetworkProfiles({ profiles: profiles.value, active: activeProfile.value.id }),
+    [profiles, activeProfile, saved],
+    () =>
+      saveNetworkProfiles({
+        profiles: profiles.value,
+        active: activeProfile.value.id,
+        saved: saved.value,
+      }),
     // At once, so that the profile made on a first visit keeps its id, and its names with it
     { deep: true, immediate: true },
   );
@@ -98,23 +112,8 @@ export const useNetworkStore = defineStore('network', () => {
 
   const data = (): NetworkData<FilterModel> => ({ profiles: profiles.value, names: names.value });
 
-  /** All of this browser's profiles and names, as changes that would make them */
-  function everything(): StoredNetworkChange[] {
-    return [
-      ...profiles.value.map((profile): StoredNetworkChange => ({ type: 'profile', profile })),
-      ...Object.entries(names.value).flatMap(([profile, byAnchor]) =>
-        Object.entries(byAnchor).map(
-          ([anchor, name]): StoredNetworkChange => ({ type: 'name', profile, anchor, name }),
-        ),
-      ),
-    ];
-  }
-
-  /**
-   * The changes not yet on the server. A browser that kept profiles before the server did sends
-   * them all.
-   */
-  const pending = ref<StoredNetworkChange[]>(loadNetworkChanges() ?? (stored ? everything() : []));
+  /** The changes not yet on the server */
+  const pending = ref<StoredNetworkChange[]>(loadNetworkChanges() ?? []);
   watch(pending, () => saveNetworkChanges(pending.value), { deep: true, immediate: true });
 
   let syncing = false;
@@ -162,13 +161,9 @@ export const useNetworkStore = defineStore('network', () => {
           names: readClusterNames(body.names),
         };
         pending.value.splice(0, sending.length);
-        if (!server.profiles.length) {
-          // Nothing kept there yet: this browser's profiles and names are the first
-          if (!pending.value.length) pending.value.push(...everything());
-          syncAgain = true;
-          continue;
-        }
-        profiles.value = server.profiles;
+        saved.value = server.profiles.map(({ id }) => id);
+        // With none kept there yet, this browser's stay as they are
+        if (server.profiles.length) profiles.value = server.profiles;
         names.value = server.names;
         for (const change of pending.value) {
           if (withinNetworkLimits(data(), change)) applyNetworkChange(data(), change);
@@ -184,9 +179,25 @@ export const useNetworkStore = defineStore('network', () => {
 
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /** Makes a change here, and sends it to the server shortly, unless it goes past a limit. */
+  /** Whether a profile is neither on the server nor on its way there */
+  const unsaved = (id: string) =>
+    !saved.value.includes(id) &&
+    !pending.value.some((change) => change.type === 'profile' && change.profile.id === id);
+
+  /**
+   * Makes a change here, and sends it to the server shortly, unless it goes past a limit. A profile
+   * goes with the first name given in it, and one that never went needs no deleting there.
+   */
   function change(made: StoredNetworkChange) {
     if (!withinNetworkLimits(data(), made)) return;
+    if (made.type === 'deleteProfile' && unsaved(made.id)) {
+      applyNetworkChange(data(), made);
+      return;
+    }
+    if (made.type === 'name' && made.name && unsaved(made.profile)) {
+      const profile = profiles.value.find(({ id }) => id === made.profile);
+      if (profile) pending.value.push({ type: 'profile', profile });
+    }
     applyNetworkChange(data(), made);
     pending.value.push(made);
     clearTimeout(syncTimer);
@@ -212,13 +223,31 @@ export const useNetworkStore = defineStore('network', () => {
     return filter ? withLines.filter(filter) : withLines;
   });
 
-  const result = shallowRef<ClusterResult>({ profile: '', activities: [], groups: [] });
+  const result = shallowRef<ClusterResult>({
+    profile: '',
+    activities: [],
+    groups: [],
+    placed: {},
+    looked: new Set(),
+  });
   const clustering = ref(false);
   const error = ref<string>();
 
   async function cluster(profile: string, list: readonly Activity[]) {
+    // Plain copies, as the worker cannot take reactive ones
+    const named = Object.entries(names.value[profile] ?? {}).map(([key, { at }]) => ({
+      key,
+      at: [at[0], at[1]] as LatLng,
+    }));
     try {
-      result.value = { profile, activities: list, groups: await clusterInWorker(list) };
+      const { groups, placed } = await clusterInWorker(list, named);
+      result.value = {
+        profile,
+        activities: list,
+        groups,
+        placed,
+        looked: new Set(named.map(({ key }) => key)),
+      };
       error.value = undefined;
     } catch (cause) {
       if (cause instanceof SupersededError) return;
@@ -228,9 +257,16 @@ export const useNetworkStore = defineStore('network', () => {
     clustering.value = false;
   }
 
+  /** Names of the active profile not yet looked for, as when they come from another browser */
+  const unlooked = computed(() =>
+    Object.keys(names.value[activeProfile.value.id] ?? {})
+      .filter((key) => !result.value.looked.has(key))
+      .join('\n'),
+  );
+
   let timer: ReturnType<typeof setTimeout> | undefined;
   watch(
-    [active, activities],
+    [active, activities, unlooked],
     ([isActive, list]) => {
       clearTimeout(timer);
       if (!isActive) return;
@@ -246,9 +282,18 @@ export const useNetworkStore = defineStore('network', () => {
 
   /** The clusters of the last result, largest first, then the activities that connect to none */
   const clusters = computed<readonly NetworkCluster[]>(() => {
-    const { profile, activities: list, groups } = result.value;
+    const { profile, activities: list, groups, placed } = result.value;
     const byId = new Map(list.map((activity) => [activity.id, activity]));
     const profileNames = names.value[profile] ?? {};
+
+    const namesByGroup = new Map<number, (ClusterAlias & { created: number })[]>();
+    for (const [key, group] of Object.entries(placed)) {
+      const entry = profileNames[key];
+      if (!entry) continue;
+      const list = namesByGroup.get(group) ?? [];
+      list.push({ key, name: entry.name, created: entry.created });
+      namesByGroup.set(group, list);
+    }
 
     const newestFirst = (ids: readonly string[]) =>
       ids
@@ -258,30 +303,27 @@ export const useNetworkStore = defineStore('network', () => {
 
     const found: NetworkCluster[] = [];
     const alone: string[] = [];
-    for (const group of groups) {
+    groups.forEach((group, index) => {
       if (group.length === 1) {
         alone.push(group[0]);
-        continue;
+        return;
       }
       const items = newestFirst(group);
       const oldest = items[items.length - 1];
-      const [name, ...alsoNamed] = items
-        .flatMap((item) => {
-          const entry = profileNames[item.id];
-          return entry ? [{ anchor: item.id, name: entry.name, created: entry.created }] : [];
-        })
-        .sort((a, b) => a.created - b.created || a.anchor.localeCompare(b.anchor))
-        .map(({ anchor, name }) => ({ anchor, name }));
+      const [name, ...alsoNamed] = (namesByGroup.get(index) ?? [])
+        .sort((a, b) => a.created - b.created || a.key.localeCompare(b.key))
+        .map(({ key, name }) => ({ key, name }));
       found.push({
         items,
         stats: combineStats(items),
         date: name?.name ?? 'Unnamed',
-        anchor: oldest.id,
+        id: oldest.id,
+        group: index,
         name,
         alsoNamed,
         disconnected: false,
       });
-    }
+    });
 
     if (alone.length) {
       const items = newestFirst(alone);
@@ -311,8 +353,8 @@ export const useNetworkStore = defineStore('network', () => {
     return clusterIds.value.get(id) ?? [id];
   }
 
-  function setName(profile: string, anchor: string, name: ClusterName | null) {
-    change({ type: 'name', profile, anchor, name });
+  function setName(profile: string, key: string, name: ClusterName | null) {
+    change({ type: 'name', profile, key, name });
   }
 
   const canAddProfile = computed(() => profiles.value.length < MAX_PROFILES);
@@ -322,29 +364,47 @@ export const useNetworkStore = defineStore('network', () => {
     () => Object.keys(names.value[result.value.profile] ?? {}).length < MAX_NAMES_PER_PROFILE,
   );
 
-  /** Name a cluster, or take its name away with a blank one. */
-  function rename(cluster: NetworkCluster, name: string) {
+  /**
+   * Name a cluster, or take its name away with a blank one. A new name is kept at the cluster's
+   * centre, and goes to whichever cluster passes near there.
+   */
+  async function rename(cluster: NetworkCluster, name: string) {
     const { profile } = result.value;
-    const anchor = cluster.name?.anchor ?? cluster.anchor;
-    if (!anchor) return;
     const trimmed = name.trim();
-    const created = names.value[profile]?.[anchor]?.created ?? Date.now();
-    setName(profile, anchor, trimmed ? { name: trimmed, created } : null);
+    if (cluster.name) {
+      const current = names.value[profile]?.[cluster.name.key];
+      if (current)
+        setName(profile, cluster.name.key, trimmed ? { ...current, name: trimmed } : null);
+      return;
+    }
+    if (!trimmed || cluster.group === undefined) return;
+    const before = result.value;
+    const at = await centreInWorker(cluster.items);
+    if (!at || result.value.profile !== profile) return;
+    const key = at.join(',');
+    setName(profile, key, { name: trimmed, created: Date.now(), at });
+    // Clustered again meanwhile, it is looked for again
+    if (result.value !== before || !names.value[profile]?.[key]) return;
+    result.value = {
+      ...before,
+      placed: { ...before.placed, [key]: cluster.group },
+      looked: new Set([...before.looked, key]),
+    };
   }
 
   /** Show one of the names a cluster is also known by in place of its own. */
   function preferAlias(cluster: NetworkCluster, alias: ClusterAlias) {
     const { profile } = result.value;
-    const current = cluster.name && names.value[profile]?.[cluster.name.anchor];
-    const other = names.value[profile]?.[alias.anchor];
+    const current = cluster.name && names.value[profile]?.[cluster.name.key];
+    const other = names.value[profile]?.[alias.key];
     if (!cluster.name || !current || !other) return;
-    setName(profile, cluster.name.anchor, { ...current, name: other.name });
-    setName(profile, alias.anchor, { ...other, name: current.name });
+    setName(profile, cluster.name.key, { ...current, name: other.name });
+    setName(profile, alias.key, { ...other, name: current.name });
   }
 
   /** Forget a name a cluster is also known by. */
   function forgetAlias(alias: ClusterAlias) {
-    setName(result.value.profile, alias.anchor, null);
+    setName(result.value.profile, alias.key, null);
   }
 
   /** A profile not yet saved, starting from the filter on the activities page */
@@ -373,6 +433,7 @@ export const useNetworkStore = defineStore('network', () => {
     clusters,
     names,
     pending,
+    saved,
     canAddProfile,
     canName,
 

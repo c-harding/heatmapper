@@ -5,6 +5,7 @@ import {
   type Gear,
   type NetworkChange,
   type NetworkProfile,
+  readLatLng,
   readNetworkChange,
   type Route,
   TimeRange,
@@ -163,6 +164,8 @@ export type StoredNetworkProfile = NetworkProfile<FilterModel>;
 export interface StoredNetworkProfiles {
   profiles: StoredNetworkProfile[];
   active?: string;
+  /** The profiles the server had when last asked */
+  saved?: string[];
 }
 
 export function readNetworkProfile(value: unknown): StoredNetworkProfile {
@@ -173,11 +176,14 @@ export function readNetworkProfile(value: unknown): StoredNetworkProfile {
 
 export function loadNetworkProfiles(): StoredNetworkProfiles | undefined {
   return readStoredJson('networkProfiles', (value) => {
-    const { profiles, active } = asObject<Record<string, unknown>>(value);
+    const { profiles, active, saved } = asObject<Record<string, unknown>>(value);
     if (!Array.isArray(profiles)) throw new TypeError('Not an array');
     return {
       profiles: profiles.map(readNetworkProfile),
       active: typeof active === 'string' ? active : undefined,
+      saved: Array.isArray(saved)
+        ? saved.filter((id): id is string => typeof id === 'string')
+        : undefined,
     };
   });
 }
@@ -192,13 +198,17 @@ export function readClusterNames(value: unknown): ClusterNames {
       profile,
       Object.fromEntries(
         Object.entries(asObject<Record<string, unknown>>(names)).flatMap(
-          ([anchor, value]): [string, ClusterName][] => {
+          ([key, value]): [string, ClusterName][] => {
             const stored = value as Partial<Record<keyof ClusterName, unknown>> | null;
             // One that is not a name is dropped, rather than taking the others with it
-            if (typeof stored?.name !== 'string') return [];
-            // One from before names kept the time counts as the earliest
-            const created = typeof stored.created === 'number' ? stored.created : 0;
-            return [[anchor, { name: stored.name, created }]];
+            if (typeof stored?.name !== 'string' || typeof stored.created !== 'number') return [];
+            try {
+              return [
+                [key, { name: stored.name, created: stored.created, at: readLatLng(stored.at) }],
+              ];
+            } catch {
+              return [];
+            }
           },
         ),
       ),

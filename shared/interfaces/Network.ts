@@ -5,13 +5,18 @@ export interface NetworkProfile<Filter = Record<string, unknown>> {
   filter: Filter;
 }
 
+/** A point as latitude and longitude, in degrees */
+export type LatLng = [lat: number, lng: number];
+
 export interface ClusterName {
   name: string;
   /** When the cluster was first given a name here, in ms: the earliest wins when clusters join */
   created: number;
+  /** The cluster's centre when it was named: the name goes to the cluster that passes near it */
+  at: LatLng;
 }
 
-/** Names by profile, then by the activity each is anchored to */
+/** Names by profile, then by a key of their own */
 export type ClusterNames = Record<string, Record<string, ClusterName>>;
 
 /** An athlete's profiles and cluster names, as the server keeps them */
@@ -27,7 +32,7 @@ export type NetworkChange<Filter = Record<string, unknown>> =
   /** Remove a profile and its names */
   | { type: 'deleteProfile'; id: string }
   /** Name a cluster in a profile, or, with null, take the name away */
-  | { type: 'name'; profile: string; anchor: string; name: ClusterName | null };
+  | { type: 'name'; profile: string; key: string; name: ClusterName | null };
 
 /** The most profiles an athlete may keep */
 export const MAX_PROFILES = 5;
@@ -52,7 +57,7 @@ export function withinNetworkLimits<Filter>(
     case 'name': {
       const names = data.names[change.profile] ?? {};
       return (
-        !change.name || change.anchor in names || Object.keys(names).length < MAX_NAMES_PER_PROFILE
+        !change.name || change.key in names || Object.keys(names).length < MAX_NAMES_PER_PROFILE
       );
     }
   }
@@ -78,9 +83,12 @@ export function applyNetworkChange<Filter>(
     }
     case 'name': {
       if (change.name) {
-        (data.names[change.profile] ??= {})[change.anchor] = { ...change.name };
+        (data.names[change.profile] ??= {})[change.key] = {
+          ...change.name,
+          at: [...change.name.at],
+        };
       } else if (data.names[change.profile]) {
-        delete data.names[change.profile][change.anchor];
+        delete data.names[change.profile][change.key];
         if (!Object.keys(data.names[change.profile]).length) delete data.names[change.profile];
       }
       break;
@@ -107,6 +115,20 @@ function readName(value: unknown): string {
     throw new TypeError(`A name must be a string of at most ${MAX_NAME_LENGTH} characters`);
   }
   return value;
+}
+
+/** Checks that a value is a point, throwing a TypeError if not. */
+export function readLatLng(value: unknown): LatLng {
+  const [lat, lng] = Array.isArray(value) && value.length === 2 ? (value as unknown[]) : [];
+  if (
+    typeof lat !== 'number' ||
+    typeof lng !== 'number' ||
+    !(Math.abs(lat) <= 90) ||
+    !(Math.abs(lng) <= 180)
+  ) {
+    throw new TypeError('A point must be a latitude and longitude, in degrees');
+  }
+  return [lat, lng];
 }
 
 /** Checks that a value sent as a change is one, throwing a TypeError if not. */
@@ -138,8 +160,12 @@ export function readNetworkChange(value: unknown): NetworkChange {
       return {
         type: 'name',
         profile: readId(value.profile, 'A profile id'),
-        anchor: readId(value.anchor, 'An anchor'),
-        name: name && { name: readName(name.name), created: name.created as number },
+        key: readId(value.key, 'A name key'),
+        name: name && {
+          name: readName(name.name),
+          created: name.created as number,
+          at: readLatLng(name.at),
+        },
       };
     }
     default:

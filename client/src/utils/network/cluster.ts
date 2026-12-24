@@ -1,4 +1,5 @@
 import polyline from '@mapbox/polyline';
+import { type LatLng } from '@strava-heatmapper/shared/interfaces';
 
 /** How close, in metres, two activities must come anywhere along their lines to connect. */
 export const JOIN_DISTANCE = 40;
@@ -6,6 +7,19 @@ export const JOIN_DISTANCE = 40;
 export interface ClusterInput {
   id: string;
   map: string;
+}
+
+/** A cluster name's point, to find the cluster it belongs to */
+export interface NamedPoint {
+  key: string;
+  at: LatLng;
+}
+
+export interface Clusters {
+  /** The groups as lists of activity ids, largest first */
+  groups: string[][];
+  /** For each named point placed, the index of its group */
+  placed: Record<string, number>;
 }
 
 const EARTH_RADIUS = 6378137;
@@ -51,6 +65,15 @@ interface Points {
   owner: Int32Array;
 }
 
+const toMercator = (lat: number, lng: number) => {
+  const phi = (Math.max(-MAX_LATITUDE, Math.min(MAX_LATITUDE, lat)) * Math.PI) / 180;
+  return {
+    x: EARTH_RADIUS * ((lng * Math.PI) / 180),
+    y: EARTH_RADIUS * Math.log(Math.tan(Math.PI / 4 + phi / 2)),
+    cos: Math.cos(phi),
+  };
+};
+
 function project(activities: readonly ClusterInput[]): Points {
   const lines = activities.map(({ map }) => polyline.decode(map));
   const count = lines.reduce((sum, line) => sum + line.length, 0);
@@ -63,15 +86,24 @@ function project(activities: readonly ClusterInput[]): Points {
   let index = 0;
   lines.forEach((line, owner) => {
     for (const [lat, lng] of line) {
-      const phi = (Math.max(-MAX_LATITUDE, Math.min(MAX_LATITUDE, lat)) * Math.PI) / 180;
-      points.x[index] = EARTH_RADIUS * ((lng * Math.PI) / 180);
-      points.y[index] = EARTH_RADIUS * Math.log(Math.tan(Math.PI / 4 + phi / 2));
-      points.cos[index] = Math.cos(phi);
+      const { x, y, cos } = toMercator(lat, lng);
+      points.x[index] = x;
+      points.y[index] = y;
+      points.cos[index] = cos;
       points.owner[index] = owner;
       index += 1;
     }
   });
   return points;
+}
+
+/** The squared distance from (px, py) to the segment (qx, qy)→(rx, ry) */
+function squaredDistance(px: number, py: number, qx: number, qy: number, rx: number, ry: number) {
+  const ux = rx - qx,
+    uy = ry - qy;
+  const length = ux * ux + uy * uy;
+  const t = length ? Math.max(0, Math.min(1, ((px - qx) * ux + (py - qy) * uy) / length)) : 0;
+  return (px - qx - t * ux) ** 2 + (py - qy - t * uy) ** 2;
 }
 
 /** Whether segments a→a+1 and b→b+1 come within `limit`, in the plane of the points. */
@@ -97,13 +129,8 @@ function segmentsWithin(points: Points, a: number, b: number, limit: number): bo
   }
 
   const limitSquared = limit * limit;
-  const near = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) => {
-    const ux = rx - qx,
-      uy = ry - qy;
-    const length = ux * ux + uy * uy;
-    const t = length ? Math.max(0, Math.min(1, ((px - qx) * ux + (py - qy) * uy) / length)) : 0;
-    return (px - qx - t * ux) ** 2 + (py - qy - t * uy) ** 2 <= limitSquared;
-  };
+  const near = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) =>
+    squaredDistance(px, py, qx, qy, rx, ry) <= limitSquared;
   return (
     near(ax, ay, cx, cy, dx, dy) ||
     near(bx, by, cx, cy, dx, dy) ||
@@ -125,18 +152,19 @@ const cellKey = (column: number, row: number) => column * 2 ** 26 + row;
 
 /**
  * Group activities that come within `joinDistance` metres of one another anywhere along their
- * lines, directly or through others.
+ * lines, directly or through others, and find the group each named point belongs to: of those
+ * whose lines pass within `joinDistance` of it, the one with the most activities that do. Lone
+ * activities take no names, and a point no group passes is left out.
  *
  * Every segment is filed in the grid cells it passes through, the cells at least twice the join
  * distance across, so two segments that come close enough are in the same cell or neighbouring
  * ones. Only those pairs are measured, and none from activities already grouped together.
- *
- * @returns the groups as lists of activity ids, largest first
  */
 export function clusterActivities(
   activities: readonly ClusterInput[],
+  named: readonly NamedPoint[] = [],
   joinDistance = JOIN_DISTANCE,
-): string[][] {
+): Clusters {
   const points = project(activities);
   const groups = new UnionFind(activities.length);
 
@@ -196,12 +224,141 @@ export function clusterActivities(
     }
   }
 
-  const byRoot = new Map<number, string[]>();
-  activities.forEach(({ id }, index) => {
+  const byRoot = new Map<number, number[]>();
+  activities.forEach((_, index) => {
     const root = groups.find(index);
     const group = byRoot.get(root);
-    if (group) group.push(id);
-    else byRoot.set(root, [id]);
+    if (group) group.push(index);
+    else byRoot.set(root, [index]);
   });
-  return [...byRoot.values()].sort((a, b) => b.length - a.length);
+  const sorted = [...byRoot.values()].sort((a, b) => b.length - a.length);
+  const groupOf = new Int32Array(activities.length);
+  sorted.forEach((members, group) => {
+    for (const index of members) groupOf[index] = group;
+  });
+
+  const placed: Record<string, number> = {};
+  for (const { key, at } of named) {
+    const { x, y, cos } = toMercator(...at);
+    const limitSquared = (joinDistance / cos) ** 2;
+    const column = Math.floor(x / cellSize);
+    const row = Math.floor(y / cellSize);
+    const near = new Set<number>();
+    for (let dColumn = -1; dColumn <= 1; dColumn++) {
+      for (let dRow = -1; dRow <= 1; dRow++) {
+        for (const segment of cells.get(cellKey(column + dColumn, row + dRow)) ?? []) {
+          const owner = points.owner[segment];
+          if (near.has(owner) || sorted[groupOf[owner]].length < 2) continue;
+          const distance = squaredDistance(
+            x,
+            y,
+            points.x[segment],
+            points.y[segment],
+            points.x[segment + 1],
+            points.y[segment + 1],
+          );
+          if (distance <= limitSquared) near.add(owner);
+        }
+      }
+    }
+    const counts = new Map<number, number>();
+    for (const owner of near) counts.set(groupOf[owner], (counts.get(groupOf[owner]) ?? 0) + 1);
+    // The most activities near, then the larger group, which comes first
+    let best: [group: number, count: number] | undefined;
+    for (const [group, count] of counts) {
+      if (!best || count > best[1] || (count === best[1] && group < best[0])) best = [group, count];
+    }
+    if (best) placed[key] = best[0];
+  }
+
+  return { groups: sorted.map((members) => members.map((index) => activities[index].id)), placed };
+}
+
+/** The size of the squares that activities are counted in, in metres on the ground */
+const CENTRE_CELL = 20;
+
+/**
+ * The point on the activities' lines that the most of them pass within `reach` metres of, as
+ * nearly as squares of CENTRE_CELL metres tell.
+ *
+ * Each line is counted in the squares it passes through, once each; the busiest squares are then
+ * measured exactly, from the nearest point of a line to their middle.
+ */
+export function clusterCentre(
+  activities: readonly ClusterInput[],
+  reach = JOIN_DISTANCE,
+  shortlist = 20,
+): LatLng | undefined {
+  const lines = activities.map(({ map }) => polyline.decode(map)).filter((line) => line.length);
+  if (!lines.length) return undefined;
+  // Flat over a cluster's extent, in metres from its first point
+  const [lat0, lng0] = lines[0][0];
+  const xScale = EARTH_RADIUS * (Math.PI / 180) * Math.cos((lat0 * Math.PI) / 180);
+  const yScale = EARTH_RADIUS * (Math.PI / 180);
+  const flat = lines.map((line) =>
+    line.map(([lat, lng]) => [(lng - lng0) * xScale, (lat - lat0) * yScale]),
+  );
+
+  const big = 2 * reach;
+  const through = new Map<number, number>();
+  const lastLine = new Map<number, number>();
+  const segments = new Map<number, [line: number, segment: number][]>();
+  flat.forEach((line, owner) => {
+    for (let segment = 0; segment < line.length; segment++) {
+      const [x0, y0] = line[segment];
+      const [x1, y1] = line[Math.min(segment + 1, line.length - 1)];
+      const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (CENTRE_CELL / 2)));
+      for (let k = 0; k <= steps; k++) {
+        const x = x0 + ((x1 - x0) * k) / steps;
+        const y = y0 + ((y1 - y0) * k) / steps;
+        const cell = cellKey(Math.floor(x / CENTRE_CELL), Math.floor(y / CENTRE_CELL));
+        if (lastLine.get(cell) !== owner) {
+          lastLine.set(cell, owner);
+          through.set(cell, (through.get(cell) ?? 0) + 1);
+        }
+        const square = cellKey(Math.floor(x / big), Math.floor(y / big));
+        const list = segments.get(square);
+        const last = list?.[list.length - 1];
+        if (!list) segments.set(square, [[owner, segment]]);
+        else if (last?.[0] !== owner || last[1] !== segment) list.push([owner, segment]);
+      }
+    }
+  });
+
+  const busiest = [...through].sort((a, b) => b[1] - a[1]).slice(0, shortlist);
+  let best = { count: -1, x: 0, y: 0 };
+  for (const [cell] of busiest) {
+    const column = Math.round(cell / 2 ** 26);
+    const row = cell - column * 2 ** 26;
+    const tx = (column + 0.5) * CENTRE_CELL;
+    const ty = (row + 0.5) * CENTRE_CELL;
+    const near: [number, number][] = [];
+    const bigColumn = Math.floor(tx / big);
+    const bigRow = Math.floor(ty / big);
+    for (let dColumn = -1; dColumn <= 1; dColumn++) {
+      for (let dRow = -1; dRow <= 1; dRow++) {
+        near.push(...(segments.get(cellKey(bigColumn + dColumn, bigRow + dRow)) ?? []));
+      }
+    }
+    // On a line, at its point nearest the middle of the square
+    let px = tx,
+      py = ty,
+      gap = Infinity;
+    for (const [owner, segment] of near) {
+      const [x, y] = flat[owner][segment];
+      const distance = Math.hypot(x - tx, y - ty);
+      if (distance < gap) [gap, px, py] = [distance, x, y];
+    }
+    const within = new Set<number>();
+    for (const [owner, segment] of near) {
+      if (within.has(owner)) continue;
+      const line = flat[owner];
+      const [qx, qy] = line[segment];
+      const [rx, ry] = line[Math.min(segment + 1, line.length - 1)];
+      if (squaredDistance(px, py, qx, qy, rx, ry) <= reach * reach) within.add(owner);
+    }
+    if (within.size > best.count) best = { count: within.size, x: px, y: py };
+  }
+  const round = (degrees: number) => Math.round(degrees * 1e5) / 1e5;
+  return [round(lat0 + best.y / yScale), round(lng0 + best.x / xScale)];
 }
