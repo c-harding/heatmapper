@@ -17,10 +17,11 @@ import { computed, reactive, type Ref, ref, shallowRef, toRef, watch } from 'vue
 
 import Socket from '@/socket';
 import {
+  doesSportTypeMatch,
   type FilterField,
   type FilterModel,
   liveRange,
-  parseDeviceFilter,
+  makeMapItemFilter,
 } from '@/types/FilterModel';
 import config from '@/utils/config';
 import {
@@ -91,10 +92,6 @@ const DAY = 24 * 60 * 60 * 1000;
 
 const MIN_TIMEZONE_ADJUSTMENT = 14 * 60 * 60 * 1000;
 const MAX_TIMEZONE_ADJUSTMENT = -12 * 60 * 60 * 1000;
-
-export function doesSportTypeMatch(sportTypeFilter: string, sportType: string) {
-  return sportTypeFilter.split(',').includes(sportType);
-}
 
 export const useActivityStore = defineStore('activity', () => {
   const useRoutes = ref(false); // TODO: link to URL
@@ -176,69 +173,12 @@ export const useActivityStore = defineStore('activity', () => {
     return !!finding?.started && !cleared && !closed && !finding.finished;
   });
 
-  const parsedDeviceFilter = computed(() => parseDeviceFilter(filterModel.device));
+  const mapItemFilter = computed(() => makeMapItemFilter(filterModel, filterFields));
 
-  const mapItemFilters = computed<((value: MapItem) => boolean)[]>(() => {
-    const sportType = filterModel.sportType;
-    const { min: distanceMin, max: distanceMax } = liveRange(filterModel.distance) ?? {};
-    const { min: elevationMin, max: elevationMax } = liveRange(filterModel.elevation) ?? {};
-
-    return (
-      [
-        filterFields.has('sportType') &&
-          sportType &&
-          ((item: MapItem) => doesSportTypeMatch(sportType, item.type)),
-
-        filterFields.has('starred') &&
-          filterModel.starred !== undefined &&
-          ((item: MapItem) => !item.route || item.starred === filterModel.starred),
-
-        filterFields.has('isCommute') &&
-          filterModel.isCommute !== undefined &&
-          ((item: MapItem) => item.route || item.isCommute === filterModel.isCommute),
-
-        filterFields.has('isPrivate') &&
-          filterModel.isPrivate !== undefined &&
-          ((item: MapItem) => item.isPrivate === filterModel.isPrivate),
-
-        filterFields.has('distance') &&
-          distanceMin !== undefined &&
-          ((item: MapItem) => item.distance >= distanceMin),
-        filterFields.has('distance') &&
-          distanceMax !== undefined &&
-          ((item: MapItem) => item.distance <= distanceMax),
-
-        filterFields.has('elevation') &&
-          elevationMin !== undefined &&
-          // Against undefined, so that a gain of zero counts as a figure rather than a gap
-          ((item: MapItem) =>
-            item.elevation?.gain !== undefined && item.elevation.gain >= elevationMin),
-        filterFields.has('elevation') &&
-          elevationMax !== undefined &&
-          ((item: MapItem) =>
-            item.elevation?.gain !== undefined && item.elevation.gain <= elevationMax),
-
-        filterFields.has('gear') &&
-          filterModel.gear &&
-          ((item: MapItem) => item.route || item.gear === filterModel.gear),
-
-        filterFields.has('device') &&
-          parsedDeviceFilter.value.enabled &&
-          ((item: MapItem) =>
-            item.route ||
-            (parsedDeviceFilter.value.exact
-              ? item.device?.toLowerCase() === parsedDeviceFilter.value.name
-              : item.device?.toLowerCase().includes(parsedDeviceFilter.value.name))),
-      ]
-        // Remove falsy filters
-        .filter((f): f is (value: MapItem) => boolean => !!f)
-    );
-  });
-
-  const filterMapItems = <T extends MapItem>(mapItems: readonly T[]): readonly T[] =>
-    mapItemFilters.value.length
-      ? mapItems.filter((item) => mapItemFilters.value.every((filter) => filter(item)))
-      : mapItems;
+  const filterMapItems = <T extends MapItem>(mapItems: readonly T[]): readonly T[] => {
+    const filter = mapItemFilter.value;
+    return filter ? mapItems.filter(filter) : mapItems;
+  };
 
   const visibleMapItems = computed<readonly MapItem[]>(() => filterMapItems(allMapItems.value));
 
