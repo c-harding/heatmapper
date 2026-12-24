@@ -180,6 +180,8 @@ function clickGroup(e: MouseEvent) {
   > .sidebarGroupInfo {
     flex: 1;
     min-width: 0;
+    // The stats list reaches past its end, by its trimmed trailing separator
+    overflow-x: clip;
     display: flex;
     flex-direction: column;
   }
