@@ -8,6 +8,8 @@ cd "$(dirname "$0")/.."
 
 (echo "loading map styles"; scripts/load-styles.ts)
 
+(echo "loading place names"; scripts/load-places.ts)
+
 (echo "building client"; yarn --cwd client build)
 
 (echo "building shared"; yarn --cwd shared build)

@@ -21,6 +21,7 @@ const editing = ref(false);
 const draft = ref('');
 const input = ref<HTMLInputElement>();
 const renameButton = ref<HTMLButtonElement>();
+const acceptButton = ref<HTMLButtonElement>();
 
 const {
   targetRef: warningTarget,
@@ -34,15 +35,19 @@ function warn(target: HTMLElement | undefined, message: string) {
   showError(message);
 }
 
+/** Whether the cluster may take a name, warning at `target` if not */
+function canName(target: HTMLElement | undefined) {
+  if (cluster.name || networkStore.canName) return true;
+  warn(
+    target,
+    `Up to ${MAX_NAMES_PER_PROFILE.toLocaleString('en-GB')} clusters can be named in a profile: clear a name to make room`,
+  );
+  return false;
+}
+
 async function startEditing() {
-  if (!cluster.name && !networkStore.canName) {
-    warn(
-      renameButton.value,
-      `Up to ${MAX_NAMES_PER_PROFILE.toLocaleString('en-GB')} clusters can be named in a profile: clear a name to make room`,
-    );
-    return;
-  }
-  draft.value = cluster.name?.name ?? '';
+  if (!canName(renameButton.value)) return;
+  draft.value = cluster.name?.name ?? cluster.suggestion?.name ?? '';
   editing.value = true;
   await nextTick();
   input.value?.select();
@@ -54,11 +59,24 @@ function checkLength() {
   }
 }
 
+function acceptSuggestion() {
+  if (canName(acceptButton.value)) networkStore.acceptSuggestion(cluster);
+}
+
+/** Puts a suggested town in the field, keeping the field focused. */
+function fill(name: string) {
+  draft.value = name;
+  input.value?.focus();
+}
+
 function finishEditing(save: boolean) {
   // Enter both submits and, by taking the field away, blurs it
   if (!editing.value) return;
   editing.value = false;
-  if (save) void networkStore.rename(cluster, draft.value);
+  if (!save) return;
+  // A suggested town is kept at the centre it is at
+  const chosen = cluster.suggestions.find(({ name }) => name === draft.value.trim());
+  void networkStore.rename(cluster, draft.value, chosen?.at);
 }
 </script>
 
@@ -80,9 +98,25 @@ function finishEditing(save: boolean) {
           @keydown.esc.stop.prevent="finishEditing(false)"
         />
       </form>
+      <span v-else-if="cluster.suggestion" :class="[$style.name, $style.unnamed]">
+        {{ cluster.suggestion.name }}
+      </span>
       <span v-else :class="[$style.name, !cluster.name && !cluster.disconnected && $style.unnamed]">
         {{ cluster.date }}
       </span>
+    </template>
+    <template v-if="cluster.suggestion && !editing" #afterName>
+      <button
+        ref="acceptButton"
+        type="button"
+        :class="[$style.rename, $style.accept]"
+        :aria-label="`Name it ${cluster.suggestion.name}`"
+        title="Accept suggested name"
+        @click.stop="acceptSuggestion"
+        @dblclick.stop
+      >
+        <UIIcon icon="check" inline />
+      </button>
     </template>
     <template v-if="!cluster.disconnected && !editing" #actions>
       <button
@@ -95,6 +129,26 @@ function finishEditing(save: boolean) {
       >
         <UIIcon icon="edit" inline />
       </button>
+    </template>
+    <template v-if="editing && cluster.suggestions.length" #below>
+      <div :class="$style.places">
+        <span :class="$style.placesHeading">From its places</span>
+        <!-- Pressing one leaves the field focused, so that it is not saved before it is filled -->
+        <button
+          v-for="suggestion of cluster.suggestions"
+          :key="suggestion.name"
+          type="button"
+          :class="[$style.place, suggestion.name === draft.trim() && $style.chosen]"
+          :aria-pressed="suggestion.name === draft.trim()"
+          @mousedown.prevent
+          @click="fill(suggestion.name)"
+        >
+          {{ suggestion.name }}
+          <span :class="$style.placeCount">{{
+            suggestion.activities.toLocaleString('en-GB')
+          }}</span>
+        </button>
+      </div>
     </template>
     <template v-if="cluster.alsoNamed.length" #details>
       <div :class="$style.aliases">
@@ -135,6 +189,13 @@ function finishEditing(save: boolean) {
 .unnamed {
   font-style: italic;
   color: var(--color-mid);
+}
+
+// Within the name's line, as the row has no room above it
+.accept[class] {
+  flex: none;
+  padding-block: 0;
+  margin-inline: 0.125em 0;
 }
 
 .form {
@@ -228,5 +289,47 @@ function finishEditing(save: boolean) {
     padding-inline: calc(var(--gap) / 2) var(--gap);
     color: var(--color-mid);
   }
+}
+.places {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375em;
+  padding: 0.5em 1em;
+  background: var(--background-strong);
+}
+
+.placesHeading {
+  font-size: 0.75em;
+  font-weight: 600;
+  color: var(--color-mid);
+}
+
+.place {
+  all: unset;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.375em;
+  font-size: 0.875em;
+  height: var(--tap-min);
+  padding-inline: 0.75em;
+  border: 1px solid var(--background-weak);
+  border-radius: calc(var(--tap-min) / 2);
+  background: var(--background-full);
+
+  &:hover,
+  &.chosen {
+    background: var(--background-mid);
+  }
+
+  &:focus-visible {
+    outline: revert;
+  }
+}
+
+.placeCount {
+  font-size: 0.875em;
+  color: var(--color-mid);
 }
 </style>

@@ -1,6 +1,5 @@
 {
-    "ignore": [
-        "sessions/*.json",
-        "sessions-mock/*.json"
-    ]
+  "watch": [".", "../shared"],
+  "ext": "ts,js,json",
+  "ignore": ["sessions/*.json", "sessions-mock/*.json", "data/*"]
 }

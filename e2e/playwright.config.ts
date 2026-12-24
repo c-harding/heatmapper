@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { join } from 'path';
 
 import { CLIENT_PORT, CLIENT_URL, MOCK_ENV, SERVER_PORT, SERVER_URL, SESSIONS_DIR } from './env';
 
@@ -9,6 +10,8 @@ const env = {
   VITE_DEV_PORT: String(CLIENT_PORT),
   SERVER_DOMAIN: CLIENT_URL,
   SESSIONS_DIR,
+  // A few towns near the mock's activities, rather than all of GeoNames
+  PLACES_FILE: join(import.meta.dirname, 'fixtures', 'places.tsv'),
 };
 
 export default defineConfig({

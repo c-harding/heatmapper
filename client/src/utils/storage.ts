@@ -224,6 +224,7 @@ export function saveClusterNames(names: ClusterNames) {
   writeStored('clusterNames', JSON.stringify(names));
 }
 
+/** Towns suggested as names, by the rounded point asked about, or null where there was none */
 export type StoredNetworkChange = NetworkChange<FilterModel>;
 
 /**
