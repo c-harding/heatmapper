@@ -183,10 +183,9 @@ function finishEditing(save: boolean) {
   // Between the name and the cross, shared by the two buttons
   --gap: calc(var(--tap-min) / 2 - 0.5em);
 
-  // Inside the rule above, which would otherwise unset their padding. In from the left as far
-  // as the cross is from the right.
+  // Inside the rule above, which would otherwise unset their padding
   > .aliasName {
-    padding-inline: var(--gap) calc(var(--gap) / 2);
+    padding-inline: 0.5em calc(var(--gap) / 2);
   }
 
   // The cross at the centre of the pill's rounded end
