@@ -1,6 +1,11 @@
 import {
   type Activity,
+  type ClusterName,
+  type ClusterNames,
   type Gear,
+  type NetworkChange,
+  type NetworkProfile,
+  readNetworkChange,
   type Route,
   TimeRange,
 } from '@strava-heatmapper/shared/interfaces';
@@ -153,18 +158,14 @@ export function saveDisplayOptions(options: StoredDisplayOptions) {
   writeStored('displayOptions', JSON.stringify(options));
 }
 
-export interface StoredNetworkProfile {
-  id: string;
-  name: string;
-  filter: FilterModel;
-}
+export type StoredNetworkProfile = NetworkProfile<FilterModel>;
 
 export interface StoredNetworkProfiles {
   profiles: StoredNetworkProfile[];
   active?: string;
 }
 
-function readNetworkProfile(value: unknown): StoredNetworkProfile {
+export function readNetworkProfile(value: unknown): StoredNetworkProfile {
   const { id, name, filter } = asObject<Record<string, unknown>>(value);
   if (typeof id !== 'string' || typeof name !== 'string') throw new TypeError('Not a profile');
   return { id, name, filter: readFilterModel(asObject(filter ?? {})) };
@@ -185,36 +186,58 @@ export function saveNetworkProfiles(profiles: StoredNetworkProfiles) {
   writeStored('networkProfiles', JSON.stringify(profiles));
 }
 
-export interface StoredClusterName {
-  name: string;
-  /** How many activities the cluster had when last seen under this name alone */
-  size: number;
-}
-
-/** Names by profile, then by the activity each is anchored to */
-export type StoredClusterNames = Record<string, Record<string, StoredClusterName>>;
-
-export function loadClusterNames(): StoredClusterNames | undefined {
-  return readStoredJson('clusterNames', (value) =>
-    Object.fromEntries(
-      Object.entries(asObject<Record<string, unknown>>(value)).map(([profile, names]) => [
-        profile,
-        Object.fromEntries(
-          Object.entries(asObject<Record<string, unknown>>(names)).filter(
-            // One that is not a name is dropped, rather than taking the others with it
-            (entry): entry is [string, StoredClusterName] => {
-              const stored = entry[1] as Partial<Record<keyof StoredClusterName, unknown>> | null;
-              return typeof stored?.name === 'string' && typeof stored.size === 'number';
-            },
-          ),
+export function readClusterNames(value: unknown): ClusterNames {
+  return Object.fromEntries(
+    Object.entries(asObject<Record<string, unknown>>(value)).map(([profile, names]) => [
+      profile,
+      Object.fromEntries(
+        Object.entries(asObject<Record<string, unknown>>(names)).filter(
+          // One that is not a name is dropped, rather than taking the others with it
+          (entry): entry is [string, ClusterName] => {
+            const stored = entry[1] as Partial<Record<keyof ClusterName, unknown>> | null;
+            return typeof stored?.name === 'string' && typeof stored.size === 'number';
+          },
         ),
-      ]),
-    ),
+      ),
+    ]),
   );
 }
 
-export function saveClusterNames(names: StoredClusterNames) {
+export function loadClusterNames(): ClusterNames | undefined {
+  return readStoredJson('clusterNames', readClusterNames);
+}
+
+export function saveClusterNames(names: ClusterNames) {
   writeStored('clusterNames', JSON.stringify(names));
+}
+
+export type StoredNetworkChange = NetworkChange<FilterModel>;
+
+/**
+ * The changes to profiles and names not yet sent to the server. None stored, rather than an empty
+ * list, means this browser has never kept track of them.
+ */
+export function loadNetworkChanges(): StoredNetworkChange[] | undefined {
+  return readStoredJson('networkChanges', (value) => {
+    if (!Array.isArray(value)) throw new TypeError('Not an array');
+    return value.flatMap((item): StoredNetworkChange[] => {
+      try {
+        const change = readNetworkChange(item);
+        return [
+          change.type === 'profile'
+            ? { ...change, profile: readNetworkProfile(change.profile) }
+            : change,
+        ];
+      } catch {
+        // One that is not a change is dropped, rather than taking the others with it
+        return [];
+      }
+    });
+  });
+}
+
+export function saveNetworkChanges(changes: readonly StoredNetworkChange[]) {
+  writeStored('networkChanges', JSON.stringify(changes));
 }
 
 export async function getStoreMeta(): Promise<StoreMeta> {
