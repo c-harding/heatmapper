@@ -3,29 +3,41 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 
 import { type DropdownOption } from '@/components/ui/UIDropdown.vue';
-import { doesSportTypeMatch, useActivityStore } from '@/stores/ActivityStore';
+import { useActivityStore } from '@/stores/ActivityStore';
+import { doesSportTypeMatch, type FilterModel } from '@/types/FilterModel';
 
 export const useSportTypeStore = defineStore('sportType', () => {
-  const activityStore = useActivityStore();
-
   const requestedMore = ref(false);
+
+  return { requestedMore };
+});
+
+const showMoreButton = {
+  label: 'Show more…',
+  value: 'SHOW_MORE',
+} as const satisfies DropdownOption;
+
+/** The sport type of a filter, and the options to choose it from. */
+export function useSportTypeFilter(model: FilterModel) {
+  const activityStore = useActivityStore();
+  const sportTypeStore = useSportTypeStore();
 
   const sports = computed(() => {
     const allSportsReponse = { sportTypes, sportGroups, showMoreButton: false };
 
-    if (requestedMore.value || !activityStore.availableSports) {
+    if (sportTypeStore.requestedMore || !activityStore.availableSports) {
       return allSportsReponse;
     }
 
     const availableSportsResponse = { showMoreButton: true, ...activityStore.availableSports };
 
-    if (!activityStore.filterModel.sportType) {
+    if (!model.sportType) {
       return availableSportsResponse;
     }
 
     const foundInAvailableSports =
-      activityStore.filterModel.sportType in activityStore.availableSports.sportGroups ||
-      activityStore.filterModel.sportType in activityStore.availableSports.sportTypes;
+      model.sportType in activityStore.availableSports.sportGroups ||
+      model.sportType in activityStore.availableSports.sportTypes;
 
     if (foundInAvailableSports) {
       return availableSportsResponse;
@@ -34,18 +46,13 @@ export const useSportTypeStore = defineStore('sportType', () => {
     }
   });
 
-  const showMoreButton = {
-    label: 'Show more…',
-    value: 'SHOW_MORE',
-  } as const satisfies DropdownOption;
-
   const filter = computed({
-    get: () => activityStore.filterModel.sportType,
+    get: () => model.sportType,
     set(value: string | undefined) {
       if (value === showMoreButton.value) {
-        requestedMore.value = true;
+        sportTypeStore.requestedMore = true;
       } else {
-        activityStore.filterModel.sportType = value;
+        model.sportType = value;
       }
     },
   });
@@ -56,8 +63,8 @@ export const useSportTypeStore = defineStore('sportType', () => {
     sports.value.showMoreButton ? [showMoreButton] : [],
   ]);
 
-  return { filter, dropdownOptions, requestedMore };
-});
+  return { filter, dropdownOptions };
+}
 
 function mapSportTypes(sportTypes: Record<string, string>, useRoutes: boolean): DropdownOption[] {
   return Object.entries(sportTypes)

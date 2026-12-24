@@ -3,8 +3,9 @@ import { type Gear } from '@strava-heatmapper/shared/interfaces';
 import { bikeSportGroup, footSportGroup } from '@strava-heatmapper/shared/interfaces/SportType';
 import { computed, ref } from 'vue';
 
+import { useFilterTarget } from '@/services/useFilterTarget';
 import { useActivityStore } from '@/stores/ActivityStore';
-import { useSportTypeStore } from '@/stores/SportTypeStore';
+import { useSportTypeFilter } from '@/stores/SportTypeStore';
 import {
   exactDeviceQuotes,
   type FilterModel,
@@ -35,15 +36,17 @@ defineProps<{ tab: Tab<string> }>();
 
 const activityStore = useActivityStore();
 
-const sportTypeStore = useSportTypeStore();
+const target = useFilterTarget();
+
+const { filter: sportType, dropdownOptions: sportTypeOptions } = useSportTypeFilter(target.model);
 
 const items = computed(() => (activityStore.useRoutes ? 'routes' : 'activities'));
 
 const chosenSportLabel = computed(() => {
-  if (sportTypeStore.filter) {
-    for (const optionGroup of sportTypeStore.dropdownOptions) {
+  if (sportType.value) {
+    for (const optionGroup of sportTypeOptions.value) {
       for (const option of optionGroup) {
-        if (option.value === sportTypeStore.filter) return option.label;
+        if (option.value === sportType.value) return option.label;
       }
     }
   }
@@ -53,7 +56,7 @@ const chosenSportLabel = computed(() => {
 const offerGearByIsBike = computed(() => {
   const offers = new Set<boolean>([true, false]);
 
-  const filterModel = activityStore.filterModel.sportType;
+  const filterModel = target.model.sportType;
   if (!filterModel) return offers;
   const chosenFilters = filterModel.split(',');
   if (bikeSportGroup.split(',').every((sport) => !chosenFilters.includes(sport))) {
@@ -111,9 +114,8 @@ const deviceOptionsWithSharedStrings = computed(() => {
 const deviceOptions = computed<string[]>(() => {
   const devices = activityStore.devices;
   const openQuote =
-    !!activityStore.filterModel.device &&
-    exactDeviceQuotes.includes(activityStore.filterModel.device[0] ?? '')
-      ? activityStore.filterModel.device[0]
+    !!target.model.device && exactDeviceQuotes.includes(target.model.device[0] ?? '')
+      ? target.model.device[0]
       : '';
   if (openQuote) {
     const closeQuote = quotePairs[openQuote] ?? openQuote;
@@ -154,36 +156,36 @@ function compareFilters(filterA: FilterModel, filterB: FilterModel) {
   );
 }
 
-const isActive = computed(() => !compareFilters(activityStore.liveFilterModel, blankFilter));
+const isActive = computed(() => !compareFilters(target.liveModel, blankFilter));
 
 const savedFilter = ref<FilterModel>(loadFilterModel() ?? blankFilter);
 
-const isSaved = computed(() => compareFilters(activityStore.filterModel, savedFilter.value));
+const isSaved = computed(() => compareFilters(target.model, savedFilter.value));
 
 const hideResetToSaved = computed(() => compareFilters(blankFilter, savedFilter.value));
 
-const filtersChanged = computed(() => !compareFilters(activityStore.filterModel, blankFilter));
+const filtersChanged = computed(() => !compareFilters(target.model, blankFilter));
 
 const { state: filterState, clearOrRestore: revertFilter } = useUndoable({
   active: () => filtersChanged.value,
-  take: () => ({ ...activityStore.filterModel }),
-  clear: () => Object.assign(activityStore.filterModel, blankFilter),
-  restore: (filters) => Object.assign(activityStore.filterModel, blankFilter, filters),
+  take: () => ({ ...target.model }),
+  clear: () => Object.assign(target.model, blankFilter),
+  restore: (filters) => Object.assign(target.model, blankFilter, filters),
   // Only once there is a filter again, as an edit that leaves them blank keeps the Undo
   changes: [filtersChanged],
 });
 
 function saveFilter() {
-  saveFilterModel(activityStore.filterModel);
-  savedFilter.value = { ...activityStore.filterModel };
+  saveFilterModel(target.model);
+  savedFilter.value = { ...target.model };
 }
 
 const { state: restoreState, clearOrRestore: restoreOrUndo } = useUndoable({
   // Here what is cleared away is any difference from the default
   active: () => !isSaved.value,
-  take: () => ({ ...activityStore.filterModel }),
-  clear: () => Object.assign(activityStore.filterModel, blankFilter, savedFilter.value),
-  restore: (filters) => Object.assign(activityStore.filterModel, blankFilter, filters),
+  take: () => ({ ...target.model }),
+  clear: () => Object.assign(target.model, blankFilter, savedFilter.value),
+  restore: (filters) => Object.assign(target.model, blankFilter, filters),
   changes: [isSaved],
 });
 
@@ -207,7 +209,7 @@ function formatGear(id: string | undefined) {
 }
 
 const filterSummary = computed(() => {
-  const live = activityStore.liveFilterModel;
+  const live = target.liveModel;
   return [
     live.sportType && chosenSportLabel.value,
     formatRange(live.distance, 'distance', formatKilometers),
@@ -256,8 +258,8 @@ function openHelp() {
         <label v-if="activityStore.liveFields.has('sportType')">
           <span>Sport type</span>
           <UIDropdown
-            v-model="sportTypeStore.filter"
-            :options="sportTypeStore.dropdownOptions"
+            v-model="sportType"
+            :options="sportTypeOptions"
             blankValue=""
             blankLabel="All sports"
           />
@@ -265,17 +267,12 @@ function openHelp() {
 
         <div v-if="activityStore.liveFields.has('distance')" :class="controlsStyle.label">
           <span>Distance</span>
-          <UIRange
-            v-model="activityStore.filterModel.distance"
-            :step="1"
-            :scale="0.001"
-            suffix="km"
-          />
+          <UIRange v-model="target.model.distance" :step="1" :scale="0.001" suffix="km" />
         </div>
 
         <div v-if="activityStore.liveFields.has('elevation')" :class="controlsStyle.label">
           <span>Elevation</span>
-          <UIRange v-model="activityStore.filterModel.elevation" :step="0.1" suffix="m" />
+          <UIRange v-model="target.model.elevation" :step="0.1" suffix="m" />
         </div>
 
         <div
@@ -286,7 +283,7 @@ function openHelp() {
 
           <SegmentedControl
             v-slot="{ option }"
-            v-model="activityStore.filterModel.starred"
+            v-model="target.model.starred"
             :class="controlsStyle.segmentedControl"
             :deselectValue="[undefined]"
           >
@@ -302,7 +299,7 @@ function openHelp() {
         <label v-if="activityStore.liveFields.has('gear')">
           <span>Gear</span>
           <UIDropdown
-            v-model="activityStore.filterModel.gear"
+            v-model="target.model.gear"
             :options="gearOptions"
             blankValue=""
             blankLabel="All gear"
@@ -312,7 +309,7 @@ function openHelp() {
         <label v-if="activityStore.liveFields.has('device')">
           <span>Device</span>
           <UITextField
-            v-model.lazy="activityStore.filterModel.device"
+            v-model.lazy="target.model.device"
             :pickList="deviceOptions"
             placeholder="All devices"
           />
@@ -325,7 +322,7 @@ function openHelp() {
           <span>Visibility</span>
           <SegmentedControl
             v-slot="{ option }"
-            v-model="activityStore.filterModel.isPrivate"
+            v-model="target.model.isPrivate"
             :class="controlsStyle.segmentedControl"
             :deselectValue="[undefined]"
           >
@@ -345,7 +342,7 @@ function openHelp() {
           <span>Commute</span>
           <SegmentedControl
             v-slot="{ option }"
-            v-model="activityStore.filterModel.isCommute"
+            v-model="target.model.isCommute"
             :class="controlsStyle.segmentedControl"
             :deselectValue="[undefined]"
           >
@@ -361,7 +358,7 @@ function openHelp() {
         <div v-if="activityStore.filterFields.size === 0" :class="controlsStyle.buttons">
           <em>All filters are hidden</em>
         </div>
-        <div v-else :class="controlsStyle.label">
+        <div v-else-if="target.saveable" :class="controlsStyle.label">
           <span>Default filter</span>
           <UIButtonGroup>
             <UIButton icon="save" :disabled="isSaved" @click="saveFilter"> Save </UIButton>

@@ -1,3 +1,5 @@
+import { type MapItem } from '@strava-heatmapper/shared/interfaces';
+
 export type FilterField = keyof FilterModel;
 
 export interface RangeFilter {
@@ -105,3 +107,70 @@ export const parseDeviceFilter = (
     return { enabled: true, exact: false, name: deviceFilter.toLowerCase().trim() };
   }
 };
+
+export function doesSportTypeMatch(sportTypeFilter: string, sportType: string) {
+  return sportTypeFilter.split(',').includes(sportType);
+}
+
+/**
+ * The test an item must pass to be shown, or nothing when every item passes.
+ *
+ * @param model the values to filter by
+ * @param fields the fields that filter; values in other fields are ignored
+ */
+export function makeMapItemFilter(
+  model: FilterModel,
+  fields: ReadonlySet<FilterField>,
+): ((item: MapItem) => boolean) | undefined {
+  const sportType = model.sportType;
+  const { min: distanceMin, max: distanceMax } = liveRange(model.distance) ?? {};
+  const { min: elevationMin, max: elevationMax } = liveRange(model.elevation) ?? {};
+  const device = parseDeviceFilter(model.device);
+
+  const filters = [
+    fields.has('sportType') &&
+      sportType &&
+      ((item: MapItem) => doesSportTypeMatch(sportType, item.type)),
+
+    fields.has('starred') &&
+      model.starred !== undefined &&
+      ((item: MapItem) => !item.route || item.starred === model.starred),
+
+    fields.has('isCommute') &&
+      model.isCommute !== undefined &&
+      ((item: MapItem) => item.route || item.isCommute === model.isCommute),
+
+    fields.has('isPrivate') &&
+      model.isPrivate !== undefined &&
+      ((item: MapItem) => item.isPrivate === model.isPrivate),
+
+    fields.has('distance') &&
+      distanceMin !== undefined &&
+      ((item: MapItem) => item.distance >= distanceMin),
+    fields.has('distance') &&
+      distanceMax !== undefined &&
+      ((item: MapItem) => item.distance <= distanceMax),
+
+    fields.has('elevation') &&
+      elevationMin !== undefined &&
+      // Against undefined, so that a gain of zero counts as a figure rather than a gap
+      ((item: MapItem) =>
+        item.elevation?.gain !== undefined && item.elevation.gain >= elevationMin),
+    fields.has('elevation') &&
+      elevationMax !== undefined &&
+      ((item: MapItem) =>
+        item.elevation?.gain !== undefined && item.elevation.gain <= elevationMax),
+
+    fields.has('gear') && model.gear && ((item: MapItem) => item.route || item.gear === model.gear),
+
+    fields.has('device') &&
+      device.enabled &&
+      ((item: MapItem) =>
+        item.route ||
+        (device.exact
+          ? item.device?.toLowerCase() === device.name
+          : item.device?.toLowerCase().includes(device.name))),
+  ].filter((f): f is (item: MapItem) => boolean => !!f);
+
+  return filters.length ? (item) => filters.every((filter) => filter(item)) : undefined;
+}
