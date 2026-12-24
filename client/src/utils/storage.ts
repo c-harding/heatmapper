@@ -191,11 +191,14 @@ export function readClusterNames(value: unknown): ClusterNames {
     Object.entries(asObject<Record<string, unknown>>(value)).map(([profile, names]) => [
       profile,
       Object.fromEntries(
-        Object.entries(asObject<Record<string, unknown>>(names)).filter(
-          // One that is not a name is dropped, rather than taking the others with it
-          (entry): entry is [string, ClusterName] => {
-            const stored = entry[1] as Partial<Record<keyof ClusterName, unknown>> | null;
-            return typeof stored?.name === 'string' && typeof stored.size === 'number';
+        Object.entries(asObject<Record<string, unknown>>(names)).flatMap(
+          ([anchor, value]): [string, ClusterName][] => {
+            const stored = value as Partial<Record<keyof ClusterName, unknown>> | null;
+            // One that is not a name is dropped, rather than taking the others with it
+            if (typeof stored?.name !== 'string') return [];
+            // One from before names kept the time counts as the earliest
+            const created = typeof stored.created === 'number' ? stored.created : 0;
+            return [[anchor, { name: stored.name, created }]];
           },
         ),
       ),

@@ -7,8 +7,8 @@ export interface NetworkProfile<Filter = Record<string, unknown>> {
 
 export interface ClusterName {
   name: string;
-  /** How many activities the cluster had when last seen under this name alone */
-  size: number;
+  /** When the cluster was first given a name here, in ms: the earliest wins when clusters join */
+  created: number;
 }
 
 /** Names by profile, then by the activity each is anchored to */
@@ -104,14 +104,14 @@ export function readNetworkChange(value: unknown): NetworkChange {
     case 'name': {
       const { name } = value;
       if (name !== null && !isObject(name)) throw new TypeError('A name must be an object or null');
-      if (name && (typeof name.size !== 'number' || !Number.isFinite(name.size))) {
-        throw new TypeError('A size must be a number');
+      if (name && (typeof name.created !== 'number' || !Number.isFinite(name.created))) {
+        throw new TypeError('A creation time must be a number');
       }
       return {
         type: 'name',
         profile: readId(value.profile, 'A profile id'),
         anchor: readId(value.anchor, 'An anchor'),
-        name: name && { name: readName(name.name), size: name.size as number },
+        name: name && { name: readName(name.name), created: name.created as number },
       };
     }
     default:
