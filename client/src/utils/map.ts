@@ -15,6 +15,7 @@ import {
 } from 'mapbox-gl';
 import { nextTick, watch } from 'vue';
 
+import { useNetworkStore } from '@/stores/NetworkStore';
 import { useSelectionStore } from '@/stores/SelectionStore';
 
 import { MapStyle } from '../MapStyle';
@@ -202,6 +203,7 @@ interface UseMapSelection {
 
 export const useMapSelection = ({ flyToSelection }: UseMapSelectionConfig): UseMapSelection => {
   const selectionStore = useSelectionStore();
+  const networkStore = useNetworkStore();
 
   watch(selectionStore.selected, () => {
     if (selectionStore.updateSource !== 'map') {
@@ -222,7 +224,10 @@ export const useMapSelection = ({ flyToSelection }: UseMapSelectionConfig): UseM
         layers: [MapSourceLayer.LINES, MapSourceLayer.SELECTED],
       });
       if (neighbours.length > 0) {
-        selectionStore.select((neighbours[0].properties as MapProperties).id, 'map', keepExisting);
+        const { id } = neighbours[0].properties as MapProperties;
+        // On the network page a line stands for its whole cluster
+        const ids = networkStore.active ? networkStore.clusterOf(id) : id;
+        selectionStore.select(ids, 'map', keepExisting);
         return;
       }
     }

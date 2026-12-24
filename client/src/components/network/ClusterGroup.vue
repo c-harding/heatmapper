@@ -1,0 +1,160 @@
+<script setup lang="ts">
+import { nextTick, ref } from 'vue';
+
+import { type NetworkCluster, useNetworkStore } from '@/stores/NetworkStore';
+
+import SidebarGroup from '../sidebar/SidebarGroup.vue';
+import UIIcon from '../ui/UIIcon.vue';
+
+const { cluster } = defineProps<{ cluster: NetworkCluster }>();
+
+const emit = defineEmits<{
+  zoomToSelected: [];
+}>();
+
+const networkStore = useNetworkStore();
+
+const editing = ref(false);
+const draft = ref('');
+const input = ref<HTMLInputElement>();
+
+async function startEditing() {
+  draft.value = cluster.name?.name ?? '';
+  editing.value = true;
+  await nextTick();
+  input.value?.select();
+}
+
+function finishEditing(save: boolean) {
+  // Enter both submits and, by taking the field away, blurs it
+  if (!editing.value) return;
+  editing.value = false;
+  if (save) networkStore.rename(cluster, draft.value);
+}
+</script>
+
+<template>
+  <SidebarGroup :group="cluster" @zoom-to-selected="emit('zoomToSelected')">
+    <template #name>
+      <form v-if="editing" :class="$style.form" @submit.prevent="finishEditing(true)">
+        <input
+          ref="input"
+          v-model="draft"
+          :class="$style.input"
+          aria-label="Cluster name"
+          placeholder="Unnamed"
+          @click.stop
+          @dblclick.stop
+          @blur="finishEditing(true)"
+          @keydown.esc.stop.prevent="finishEditing(false)"
+        />
+      </form>
+      <span v-else :class="[$style.name, !cluster.name && !cluster.unconnected && $style.unnamed]">
+        {{ cluster.date }}
+      </span>
+    </template>
+    <template v-if="!cluster.unconnected && !editing" #actions>
+      <button
+        type="button"
+        :class="$style.rename"
+        :aria-label="cluster.name ? `Rename ${cluster.name.name}` : 'Name this cluster'"
+        @click.stop="startEditing"
+        @dblclick.stop
+      >
+        <UIIcon icon="edit" />
+      </button>
+    </template>
+    <template v-if="cluster.alsoNamed.length" #details>
+      <div :class="$style.aliases">
+        <span :class="$style.aliasesHeading">Also named</span>
+        <button
+          v-for="alias of cluster.alsoNamed"
+          :key="alias.anchor"
+          type="button"
+          :class="$style.alias"
+          :title="`Call this cluster ${alias.name}`"
+          @click="networkStore.preferAlias(cluster, alias)"
+        >
+          {{ alias.name }}
+        </button>
+      </div>
+    </template>
+  </SidebarGroup>
+</template>
+
+<style module lang="scss">
+// One line, as the header has room for no more
+.name {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.unnamed {
+  font-style: italic;
+  color: var(--color-mid);
+}
+
+.form {
+  display: flex;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 0.125em 0.25em;
+  border: 1px solid var(--color-weak);
+  border-radius: var(--control-border-radius);
+  background: var(--background-full);
+  color: inherit;
+}
+
+.rename {
+  all: unset;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  margin-inline-end: 0.5em;
+  border-radius: var(--control-border-radius);
+  color: var(--color-mid);
+
+  &:hover {
+    background: var(--background-mid);
+  }
+
+  &:focus-visible {
+    outline: revert;
+  }
+}
+
+.aliases {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375em;
+  padding: 0.5em 1em;
+  background: var(--background-strong);
+}
+
+.aliasesHeading {
+  font-size: 0.75em;
+  font-weight: 600;
+  color: var(--color-mid);
+}
+
+.alias {
+  font: inherit;
+  font-size: 0.875em;
+  min-height: var(--tap-min);
+  padding: 0 0.75em;
+  border: 1px solid var(--background-weak);
+  border-radius: calc(var(--tap-min) / 2);
+  background: var(--background-full);
+  color: inherit;
+  cursor: pointer;
+}
+</style>

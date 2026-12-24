@@ -1,0 +1,116 @@
+<script setup lang="ts">
+import { computed, reactive, ref } from 'vue';
+
+import { provideFilterTarget } from '@/services/useFilterTarget';
+import { type NetworkProfile, useNetworkStore } from '@/stores/NetworkStore';
+import { liveRange } from '@/types/FilterModel';
+
+import SidebarFilter from '../sidebar/SidebarFilter.vue';
+import UIVerticalTabContainer from '../ui/tabs/UIVerticalTabContainer.vue';
+import UIButton from '../ui/UIButton.vue';
+import UIModal from '../ui/UIModal.vue';
+import UITextField from '../ui/UITextField.vue';
+
+const { profile, isNew } = defineProps<{
+  /** The profile to edit, which is copied, and only changed on Save */
+  profile: NetworkProfile;
+  isNew: boolean;
+}>();
+
+const open = defineModel<boolean>({ required: true });
+
+const networkStore = useNetworkStore();
+
+const name = ref(profile.name);
+const filter = reactive({ ...profile.filter });
+
+provideFilterTarget({
+  model: filter,
+  get liveModel() {
+    return {
+      ...filter,
+      distance: liveRange(filter.distance),
+      elevation: liveRange(filter.elevation),
+    };
+  },
+  saveable: false,
+});
+
+const openTab = ref('filter');
+
+const canDelete = computed(() => !isNew && networkStore.profiles.length > 1);
+
+function save() {
+  if (!name.value.trim()) return;
+  networkStore.saveProfile({ id: profile.id, name: name.value.trim(), filter: { ...filter } });
+  open.value = false;
+}
+
+function close() {
+  open.value = false;
+}
+
+function remove() {
+  networkStore.deleteProfile(profile.id);
+  open.value = false;
+}
+</script>
+
+<template>
+  <UIModal v-model="open" :class="$style.dialog" :heading="isNew ? 'New profile' : 'Edit profile'">
+    <form :class="$style.form" @submit.prevent="save">
+      <label :class="$style.name">
+        <span>Name</span>
+        <UITextField v-model="name" placeholder="Running and walking" />
+      </label>
+
+      <UIVerticalTabContainer v-slot="{ makeTab }" v-model="openTab">
+        <SidebarFilter :tab="makeTab('filter')" />
+      </UIVerticalTabContainer>
+
+      <div :class="$style.buttons">
+        <UIButton v-if="canDelete" danger icon="delete" @click="remove"> Delete </UIButton>
+        <span :class="$style.gap" />
+        <UIButton @click="close"> Cancel </UIButton>
+        <UIButton :disabled="!name.trim()" @click="save"> Save </UIButton>
+      </div>
+    </form>
+  </UIModal>
+</template>
+
+<style module lang="scss">
+.dialog {
+  width: 25em;
+}
+
+.form {
+  // As the sidebar form's, which the filter tab reaches back into
+  --form-inline-padding: 1rem;
+
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25em;
+
+  > span {
+    font-size: 0.75em;
+    font-weight: 600;
+    color: var(--color-mid);
+  }
+}
+
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.gap {
+  flex: 1;
+}
+</style>

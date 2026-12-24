@@ -153,6 +153,70 @@ export function saveDisplayOptions(options: StoredDisplayOptions) {
   writeStored('displayOptions', JSON.stringify(options));
 }
 
+export interface StoredNetworkProfile {
+  id: string;
+  name: string;
+  filter: FilterModel;
+}
+
+export interface StoredNetworkProfiles {
+  profiles: StoredNetworkProfile[];
+  active?: string;
+}
+
+function readNetworkProfile(value: unknown): StoredNetworkProfile {
+  const { id, name, filter } = asObject<Record<string, unknown>>(value);
+  if (typeof id !== 'string' || typeof name !== 'string') throw new TypeError('Not a profile');
+  return { id, name, filter: readFilterModel(asObject(filter ?? {})) };
+}
+
+export function loadNetworkProfiles(): StoredNetworkProfiles | undefined {
+  return readStoredJson('networkProfiles', (value) => {
+    const { profiles, active } = asObject<Record<string, unknown>>(value);
+    if (!Array.isArray(profiles)) throw new TypeError('Not an array');
+    return {
+      profiles: profiles.map(readNetworkProfile),
+      active: typeof active === 'string' ? active : undefined,
+    };
+  });
+}
+
+export function saveNetworkProfiles(profiles: StoredNetworkProfiles) {
+  writeStored('networkProfiles', JSON.stringify(profiles));
+}
+
+export interface StoredClusterName {
+  name: string;
+  /** How many activities the cluster had when last seen under this name alone */
+  size: number;
+}
+
+/** Names by profile, then by the activity each is anchored to */
+export type StoredClusterNames = Record<string, Record<string, StoredClusterName>>;
+
+export function loadClusterNames(): StoredClusterNames | undefined {
+  return readStoredJson('clusterNames', (value) =>
+    Object.fromEntries(
+      Object.entries(asObject<Record<string, unknown>>(value)).map(([profile, names]) => [
+        profile,
+        Object.fromEntries(
+          Object.entries(asObject<Record<string, unknown>>(names)).filter(
+            // One that is not a name is dropped, rather than taking the others with it
+            (entry): entry is [string, StoredClusterName] => {
+              const stored = entry[1] as Partial<Record<keyof StoredClusterName, unknown>> | null;
+              return typeof stored?.name === 'string' && typeof stored.size === 'number';
+            },
+          ),
+        ),
+      ]),
+    ),
+  );
+}
+
+export function saveClusterNames(names: StoredClusterNames) {
+  writeStored('clusterNames', JSON.stringify(names));
+}
+
 export async function getStoreMeta(): Promise<StoreMeta> {
   let cache: Partial<StoreMeta> | null = null;
   try {

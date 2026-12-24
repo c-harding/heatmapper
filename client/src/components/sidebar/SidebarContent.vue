@@ -4,9 +4,12 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { provideExpandableGroups } from '@/services/useExpandableGroups';
 import useStickyHeader from '@/services/useStickyHeader';
 import { useActivityStore } from '@/stores/ActivityStore';
+import { useNetworkStore } from '@/stores/NetworkStore';
 import { useSelectionStore } from '@/stores/SelectionStore';
 import { combineStats } from '@/utils/stats';
 
+import ClusterGroup from '../network/ClusterGroup.vue';
+import NetworkForm from '../network/NetworkForm.vue';
 import UIIcon from '../ui/UIIcon.vue';
 import SidebarCredits from './SidebarCredits.vue';
 import SidebarForm from './SidebarForm.vue';
@@ -15,6 +18,11 @@ import SidebarItemCount from './SidebarItemCount.vue';
 import SidebarItemList from './SidebarItemList.vue';
 import SidebarItemStats from './SidebarItemStats.vue';
 
+const { network = false } = defineProps<{
+  /** Whether to show the network page's clusters in place of the activities */
+  network?: boolean;
+}>();
+
 const emit = defineEmits<{
   zoomToSelected: [];
   scrollToSelected: [];
@@ -22,6 +30,7 @@ const emit = defineEmits<{
 
 const activityStore = useActivityStore();
 const selectionStore = useSelectionStore();
+const networkStore = useNetworkStore();
 
 const expandableGroups = provideExpandableGroups();
 const areAllExpanded = expandableGroups.areAllExpanded;
@@ -32,15 +41,15 @@ const totals = computed(() =>
 
 const sidebarItemListRef = ref<HTMLElement>();
 
-const stickyTotals = computed(() => totals.value.showSelected || !!activityStore.groupLevel);
+const grouped = computed(() => network || !!activityStore.groupLevel);
+
+const stickyTotals = computed(() => totals.value.showSelected || grouped.value);
 
 const statsHeight = 50;
 const groupHeight = 50;
 
 useStickyHeader(
-  computed(
-    () => (stickyTotals.value ? statsHeight : 0) + (activityStore.groupLevel ? groupHeight : 0),
-  ),
+  computed(() => (stickyTotals.value ? statsHeight : 0) + (grouped.value ? groupHeight : 0)),
 );
 
 watch(selectionStore.selected, async () => {
@@ -53,7 +62,8 @@ watch(selectionStore.selected, async () => {
 
 <template>
   <div :class="$style.sidebarContent">
-    <SidebarForm />
+    <NetworkForm v-if="network" />
+    <SidebarForm v-else />
     <div
       v-if="selectionStore.visibleItems?.length"
       :class="[$style.sidebarTotalsContainer, stickyTotals && $style.stickyTotals]"
@@ -75,7 +85,15 @@ watch(selectionStore.selected, async () => {
       </div>
     </div>
     <div ref="sidebarItemListRef">
-      <template v-if="activityStore.groupLevel">
+      <template v-if="network">
+        <ClusterGroup
+          v-for="cluster of networkStore.clusters"
+          :key="cluster.anchor ?? 'unconnected'"
+          :cluster
+          @zoom-to-selected="emit('zoomToSelected')"
+        />
+      </template>
+      <template v-else-if="activityStore.groupLevel">
         <SidebarGroup
           v-for="group of selectionStore.visibleGroupedItems"
           :key="group.date"

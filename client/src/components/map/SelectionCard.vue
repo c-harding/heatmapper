@@ -2,6 +2,7 @@
 import { type MapItem } from '@strava-heatmapper/shared/interfaces';
 import { computed } from 'vue';
 
+import { useNetworkStore } from '@/stores/NetworkStore';
 import { useSelectionStore } from '@/stores/SelectionStore';
 import { combineStats } from '@/utils/stats';
 
@@ -20,6 +21,16 @@ const frozen = computed<readonly MapItem[]>((previous) =>
 
 const singleItem = computed(() => (frozen.value.length === 1 ? frozen.value[0] : undefined));
 
+const networkStore = useNetworkStore();
+
+/** The cluster the selection is exactly, on the network page */
+const cluster = computed(() => {
+  const [first] = frozen.value;
+  if (!networkStore.active || !first || frozen.value.length < 2) return undefined;
+  const found = networkStore.clusters.find((candidate) => candidate.items.includes(first));
+  return found?.items.length === frozen.value.length ? found : undefined;
+});
+
 // Passed twice so that showSelected is set, which is what names the count "3 activities selected"
 const totals = computed(() => combineStats(frozen.value, frozen.value));
 
@@ -32,6 +43,7 @@ const emit = defineEmits<{
   <div :class="$style.selectionCard" @click="emit('unfold')">
     <MapItemRow v-if="singleItem" :class="$style.content" :item="singleItem" />
     <div v-else :class="[$style.content, $style.totals]">
+      <div v-if="cluster" :class="$style.clusterName">{{ cluster.date }}</div>
       <SidebarItemCount :counts="totals" />
       <SidebarItemStats :item="totals" />
     </div>
@@ -86,6 +98,10 @@ const emit = defineEmits<{
     gap: 0.25em;
     font-size: 14px;
     min-height: max(36px, var(--tap-min));
+  }
+
+  .clusterName {
+    font-weight: 600;
   }
 
   .clear {

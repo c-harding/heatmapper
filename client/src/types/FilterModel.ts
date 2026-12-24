@@ -59,6 +59,11 @@ const fieldReaders: { [F in FilterField]-?: (value: unknown) => FilterModel[F] }
   device: asString,
 };
 
+/** Every field a filter has */
+export const allFilterFields: ReadonlySet<FilterField> = new Set(
+  Object.keys(fieldReaders) as FilterField[],
+);
+
 /** The fields of a stored filter that have the right type */
 export function readFilterModel(value: Record<string, unknown>): FilterModel {
   return Object.fromEntries(
