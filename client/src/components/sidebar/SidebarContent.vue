@@ -92,6 +92,10 @@ watch(selectionStore.selected, async () => {
           :cluster
           @zoom-to-selected="emit('zoomToSelected')"
         />
+        <p v-if="networkStore.clusters.some(({ suggestion }) => suggestion)" :class="$style.credit">
+          Suggested names from
+          <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a>
+        </p>
       </template>
       <template v-else-if="activityStore.groupLevel">
         <SidebarGroup
@@ -143,6 +147,16 @@ watch(selectionStore.selected, async () => {
   flex-direction: column;
   justify-content: center;
   gap: 0.25em;
+}
+
+.credit {
+  margin: 0.5em 1em 0;
+  font-size: 0.8em;
+  color: var(--color-mid);
+
+  a {
+    color: inherit;
+  }
 }
 
 .controlIconButton {

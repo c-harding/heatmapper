@@ -97,6 +97,20 @@ export const ATHLETES: SummaryAthlete[] = [
     state: 'England',
     country: 'United Kingdom',
   },
+  {
+    ...ATHLETE,
+    ...largeId(3),
+    firstname: 'Mountain',
+    lastname: 'Athlete',
+    city: 'Garmisch-Partenkirchen',
+  },
+];
+
+/** The mountain athlete's summit, with no town near it, and the towns below it, busiest first */
+const SUMMIT: LatLng = [47.4211, 10.9853];
+const VALLEY_TOWNS: LatLng[] = [
+  [47.4921, 11.0958],
+  [47.4423, 11.2617],
 ];
 
 /** An athlete by their number in the mock, from 1 */
@@ -143,6 +157,39 @@ function loop(seed: number, type: string, around = CENTRE) {
   return { map: polyline.encode(points), points, distance };
 }
 
+/** A loop that starts and ends at a point, so that every one there meets */
+function loopFrom(seed: number, from: LatLng) {
+  const next = random(seed);
+  const metresPerDegree = 111320;
+  const radius = 500 + next() * 500;
+  const heading = next() * 2 * Math.PI;
+  const lngScale = metresPerDegree * Math.cos((from[0] * Math.PI) / 180);
+  const count = 40;
+  const points = Array.from({ length: count + 1 }, (_, i): LatLng => {
+    const angle = heading + Math.PI + (i / count) * 2 * Math.PI;
+    return [
+      from[0] + (radius * (Math.sin(heading) + Math.sin(angle))) / metresPerDegree,
+      from[1] + (radius * (Math.cos(heading) + Math.cos(angle))) / lngScale,
+    ];
+  });
+  return { map: polyline.encode(points), points, distance: 2 * Math.PI * radius };
+}
+
+/**
+ * The mountain athlete's day: half from the summit, then fewer from each town below it, every tenth
+ * day a walk from the summit through the towns, which joins them all
+ */
+function mountainPath(day: number, seed: number) {
+  const slot = day % 10;
+  if (slot === 0) {
+    const points = [SUMMIT, ...VALLEY_TOWNS];
+    const distance = points.slice(1).reduce((sum, point, i) => sum + distanceBetween(points[i], point), 0);
+    return { map: polyline.encode(points), points, distance };
+  }
+  if (slot <= 5) return loopFrom(seed, SUMMIT);
+  return loopFrom(seed, VALLEY_TOWNS[slot <= 8 ? 0 : 1]);
+}
+
 /** The gear an activity of this type, on this weekday (0 is Monday), would use */
 function gearFor(type: string, weekday: number): string | undefined {
   if (BIKE_TYPES.has(type)) return `b${weekday + 1}`;
@@ -165,7 +212,8 @@ function activityOn(day: number, athlete: number): SummaryActivity {
   const type = MOCK_ACTIVITY_TYPES[(day + athlete - 1) % MOCK_ACTIVITY_TYPES.length];
   // The epoch was a Thursday
   const weekday = (day + 3) % 7;
-  const { map, points, distance } = loop(seconds, type, athlete === 1 ? CENTRE : OTHER_CENTRE);
+  const { map, points, distance } =
+    athlete === 3 ? mountainPath(day, seconds) : loop(seconds, type, athlete === 1 ? CENTRE : OTHER_CENTRE);
   const movingTime = Math.round(distance / (SPEEDS[type] ?? 2));
   const next = random(seconds + 1);
   const elevLow = 500 + Math.round(next() * 50);

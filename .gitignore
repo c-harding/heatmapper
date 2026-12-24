@@ -11,6 +11,9 @@ node_modules
 # Map styles vendored by scripts/load-styles.ts
 /client/public/styles/generated/
 
+# Place names fetched by scripts/load-places.ts
+/server/data/
+
 # Worktrees made by scripts/worktree
 /.worktrees/
 

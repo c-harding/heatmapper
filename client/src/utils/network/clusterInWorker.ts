@@ -1,6 +1,12 @@
 import { type LatLng } from '@strava-heatmapper/shared/interfaces';
 
-import { type ClusterInput, type Clusters, type NamedPoint } from './cluster';
+import {
+  type ClusterInput,
+  type ClusterPlace,
+  type Clusters,
+  type NamedPoint,
+  type NearestCluster,
+} from './cluster';
 import { type ClusterRequest, type ClusterResponse } from './cluster.worker';
 
 /** The rejection of a call that a later one replaced before it finished. */
@@ -16,7 +22,10 @@ const makeWorker = () =>
 
 let lastRequest = 0;
 
-type Message = { type: 'cluster'; named: NamedPoint[] } | { type: 'centre' };
+type Message =
+  | { type: 'cluster'; named: NamedPoint[] }
+  | { type: 'places'; sizes: number[]; secondary: boolean }
+  | { type: 'nearest'; sizes: number[]; towns: LatLng[] };
 
 /** Sends a request to a worker, and settles with its answer, or with `cancel`'s reason. */
 function ask(
@@ -88,13 +97,36 @@ export async function clusterInWorker(
 }
 
 /** A worker of its own, so that clustering again does not stop it */
-let centreWorker: Worker | undefined;
+let placeWorker: Worker | undefined;
 
-/** The point on a cluster's lines that the most of its activities pass near, off the main thread. */
-export async function centreInWorker(
-  activities: readonly ClusterInput[],
-): Promise<LatLng | undefined> {
-  const response = await ask((centreWorker ??= makeWorker()), activities, { type: 'centre' });
-  if (response.type !== 'centre') throw new Error('Not an answer to a centre');
-  return response.centre;
+/**
+ * For each cluster, the point on its lines that the most of its activities pass near, and how far
+ * from there to look for a town to name it after, then with `secondary` the same for each of its
+ * secondary centres, off the main thread. None for a cluster without lines.
+ */
+export async function placesInWorker(
+  clusters: readonly (readonly ClusterInput[])[],
+  secondary = false,
+): Promise<ClusterPlace[][]> {
+  const response = await ask((placeWorker ??= makeWorker()), clusters.flat(), {
+    type: 'places',
+    sizes: clusters.map((cluster) => cluster.length),
+    secondary,
+  });
+  if (response.type !== 'places') throw new Error('Not an answer to places');
+  return response.places;
+}
+
+/** For each town, which of the clusters has lines passing nearest it, and how near, off the main thread. */
+export async function nearestInWorker(
+  clusters: readonly (readonly ClusterInput[])[],
+  towns: readonly LatLng[],
+): Promise<(NearestCluster | undefined)[]> {
+  const response = await ask((placeWorker ??= makeWorker()), clusters.flat(), {
+    type: 'nearest',
+    sizes: clusters.map((cluster) => cluster.length),
+    towns: towns.map(([lat, lng]): LatLng => [lat, lng]),
+  });
+  if (response.type !== 'nearest') throw new Error('Not an answer to nearest clusters');
+  return response.clusters;
 }

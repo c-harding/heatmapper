@@ -1,5 +1,9 @@
 import polyline from '@mapbox/polyline';
-import { type LatLng } from '@strava-heatmapper/shared/interfaces';
+import {
+  type LatLng,
+  MAX_PLACE_REACH,
+  type PlaceQuery,
+} from '@strava-heatmapper/shared/interfaces';
 
 /** How close, in metres, two activities must come anywhere along their lines to connect. */
 export const JOIN_DISTANCE = 40;
@@ -278,6 +282,73 @@ export function clusterActivities(
 const CENTRE_CELL = 20;
 
 /**
+ * Lines flattened about the first point, in metres, one for each activity, with the scales back to
+ * degrees
+ */
+interface FlatLines {
+  lines: [number, number][][];
+  lat0: number;
+  lng0: number;
+  xScale: number;
+  yScale: number;
+}
+
+function flatten(activities: readonly ClusterInput[]): FlatLines | undefined {
+  const decoded = activities.map(({ map }) => polyline.decode(map));
+  const first = decoded.find((line) => line.length)?.[0];
+  if (!first) return undefined;
+  // Flat over a cluster's extent, in metres from its first point
+  const [lat0, lng0] = first;
+  const xScale = EARTH_RADIUS * (Math.PI / 180) * Math.cos((lat0 * Math.PI) / 180);
+  const yScale = EARTH_RADIUS * (Math.PI / 180);
+  const lines = decoded.map((line) =>
+    line.map(([lat, lng]): [number, number] => [(lng - lng0) * xScale, (lat - lat0) * yScale]),
+  );
+  return { lines, lat0, lng0, xScale, yScale };
+}
+
+/**
+ * Calls `visit` at points along every segment of the lines, no more than half a square apart,
+ * so that each square a segment crosses is visited.
+ */
+function walkLines(
+  lines: readonly (readonly [number, number][])[],
+  visit: (x: number, y: number, owner: number, segment: number) => void,
+) {
+  lines.forEach((line, owner) => {
+    for (let segment = 0; segment < line.length; segment++) {
+      const [x0, y0] = line[segment];
+      const [x1, y1] = line[Math.min(segment + 1, line.length - 1)];
+      const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (CENTRE_CELL / 2)));
+      for (let k = 0; k <= steps; k++) {
+        visit(x0 + ((x1 - x0) * k) / steps, y0 + ((y1 - y0) * k) / steps, owner, segment);
+      }
+    }
+  });
+}
+
+/** How many lines pass through each square, counting each line once */
+function linesThrough(lines: readonly (readonly [number, number][])[]): Map<number, number> {
+  const through = new Map<number, number>();
+  const lastLine = new Map<number, number>();
+  walkLines(lines, (x, y, owner) => {
+    const cell = cellKey(Math.floor(x / CENTRE_CELL), Math.floor(y / CENTRE_CELL));
+    if (lastLine.get(cell) !== owner) {
+      lastLine.set(cell, owner);
+      through.set(cell, (through.get(cell) ?? 0) + 1);
+    }
+  });
+  return through;
+}
+
+/** The middle of a square, in metres */
+function cellMiddle(cell: number): [number, number] {
+  const column = Math.round(cell / 2 ** 26);
+  const row = cell - column * 2 ** 26;
+  return [(column + 0.5) * CENTRE_CELL, (row + 0.5) * CENTRE_CELL];
+}
+
+/**
  * The point on the activities' lines that the most of them pass within `reach` metres of, as
  * nearly as squares of CENTRE_CELL metres tell.
  *
@@ -289,49 +360,25 @@ export function clusterCentre(
   reach = JOIN_DISTANCE,
   shortlist = 20,
 ): LatLng | undefined {
-  const lines = activities.map(({ map }) => polyline.decode(map)).filter((line) => line.length);
-  if (!lines.length) return undefined;
-  // Flat over a cluster's extent, in metres from its first point
-  const [lat0, lng0] = lines[0][0];
-  const xScale = EARTH_RADIUS * (Math.PI / 180) * Math.cos((lat0 * Math.PI) / 180);
-  const yScale = EARTH_RADIUS * (Math.PI / 180);
-  const flat = lines.map((line) =>
-    line.map(([lat, lng]) => [(lng - lng0) * xScale, (lat - lat0) * yScale]),
-  );
+  const flattened = flatten(activities);
+  if (!flattened) return undefined;
+  const { lines: flat, lat0, lng0, xScale, yScale } = flattened;
 
   const big = 2 * reach;
-  const through = new Map<number, number>();
-  const lastLine = new Map<number, number>();
+  const through = linesThrough(flat);
   const segments = new Map<number, [line: number, segment: number][]>();
-  flat.forEach((line, owner) => {
-    for (let segment = 0; segment < line.length; segment++) {
-      const [x0, y0] = line[segment];
-      const [x1, y1] = line[Math.min(segment + 1, line.length - 1)];
-      const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (CENTRE_CELL / 2)));
-      for (let k = 0; k <= steps; k++) {
-        const x = x0 + ((x1 - x0) * k) / steps;
-        const y = y0 + ((y1 - y0) * k) / steps;
-        const cell = cellKey(Math.floor(x / CENTRE_CELL), Math.floor(y / CENTRE_CELL));
-        if (lastLine.get(cell) !== owner) {
-          lastLine.set(cell, owner);
-          through.set(cell, (through.get(cell) ?? 0) + 1);
-        }
-        const square = cellKey(Math.floor(x / big), Math.floor(y / big));
-        const list = segments.get(square);
-        const last = list?.[list.length - 1];
-        if (!list) segments.set(square, [[owner, segment]]);
-        else if (last?.[0] !== owner || last[1] !== segment) list.push([owner, segment]);
-      }
-    }
+  walkLines(flat, (x, y, owner, segment) => {
+    const square = cellKey(Math.floor(x / big), Math.floor(y / big));
+    const list = segments.get(square);
+    const last = list?.[list.length - 1];
+    if (!list) segments.set(square, [[owner, segment]]);
+    else if (last?.[0] !== owner || last[1] !== segment) list.push([owner, segment]);
   });
 
   const busiest = [...through].sort((a, b) => b[1] - a[1]).slice(0, shortlist);
   let best = { count: -1, x: 0, y: 0 };
   for (const [cell] of busiest) {
-    const column = Math.round(cell / 2 ** 26);
-    const row = cell - column * 2 ** 26;
-    const tx = (column + 0.5) * CENTRE_CELL;
-    const ty = (row + 0.5) * CENTRE_CELL;
+    const [tx, ty] = cellMiddle(cell);
     const near: [number, number][] = [];
     const bigColumn = Math.floor(tx / big);
     const bigRow = Math.floor(ty / big);
@@ -361,4 +408,206 @@ export function clusterCentre(
   }
   const round = (degrees: number) => Math.round(degrees * 1e5) / 1e5;
   return [round(lat0 + best.y / yScale), round(lng0 + best.x / xScale)];
+}
+
+/** The least a cluster's place reaches, in km, so that a town at the edge of a small one counts */
+const MIN_PLACE_REACH = 2;
+
+/** How much further than most of a cluster's lines reach a town may be */
+const PLACE_REACH_FACTOR = 1.5;
+
+/** The share of a cluster's lines, each activity counting the same, that its spread takes in */
+const SPREAD_SHARE = 0.75;
+
+/**
+ * Where to look for a town to name a cluster after: its centre, and a reach that grows with how
+ * far from there three quarters of its lines go, so that a cluster across a city may be named
+ * after it, but one around a town beside it may not.
+ */
+export function clusterPlace(activities: readonly ClusterInput[]): PlaceQuery | undefined {
+  const at = clusterCentre(activities);
+  if (!at) return undefined;
+  const cos = Math.cos((at[0] * Math.PI) / 180);
+  const kmPerDegree = (EARTH_RADIUS * Math.PI) / 180 / 1000;
+  // Each point weighs as much as its activity's share of it, so that long ones count no more
+  const points: { distance: number; weight: number }[] = [];
+  let total = 0;
+  for (const { map } of activities) {
+    const line = polyline.decode(map);
+    if (!line.length) continue;
+    total += 1;
+    for (const [lat, lng] of line) {
+      const distance = Math.hypot((lng - at[1]) * cos, lat - at[0]) * kmPerDegree;
+      points.push({ distance, weight: 1 / line.length });
+    }
+  }
+  points.sort((a, b) => a.distance - b.distance);
+  let spread = 0;
+  let taken = 0;
+  for (const { distance, weight } of points) {
+    spread = distance;
+    taken += weight;
+    if (taken >= SPREAD_SHARE * total) break;
+  }
+  const reach = Math.min(MAX_PLACE_REACH, Math.max(MIN_PLACE_REACH, PLACE_REACH_FACTOR * spread));
+  return { at, reach: Math.round(reach * 10) / 10 };
+}
+
+/** A centre of a cluster, where to look for towns around it, and how many activities it has */
+export interface ClusterPlace extends PlaceQuery {
+  activities: number;
+}
+
+/** How far a secondary centre must be from any busier point, in metres */
+const PEAK_SEPARATION = 10_000;
+
+/** How busy a secondary centre must be, as a share of the busiest point of its cluster */
+const PEAK_SHARE = 0.1;
+
+/** The fewest activities that make a secondary centre */
+const MIN_PEAK = 3;
+
+/** The most secondary centres a cluster is looked at for */
+const MAX_SECONDARY = 3;
+
+/**
+ * Where to look for towns to name a cluster after: its own place first, then its secondary
+ * centres, busiest first.
+ *
+ * A secondary centre is a point busier than any other within PEAK_SEPARATION, so a peak of its
+ * own rather than the edge of a busier one, and about as busy as PEAK_SHARE of the busiest. Each
+ * centre's reach, the cluster's own included, comes from the activities that pass nearer it than
+ * any other centre.
+ */
+export function clusterPlaces(activities: readonly ClusterInput[]): ClusterPlace[] {
+  const place = clusterPlace(activities);
+  if (!place) return [];
+  const main = { ...place, activities: activities.length };
+  const flattened = flatten(activities);
+  if (!flattened) return [main];
+  const { lines } = flattened;
+
+  const cells = [...linesThrough(lines)].sort((a, b) => b[1] - a[1]);
+  const least = Math.max(MIN_PEAK, PEAK_SHARE * (cells[0]?.[1] ?? 0));
+  // Squares seen so far, filed by PEAK_SEPARATION, to find any busier one near
+  const seen = new Map<number, [x: number, y: number, count: number][]>();
+  const peaks: [number, number][] = [];
+  for (const [cell, count] of cells) {
+    if (count < least || peaks.length > MAX_SECONDARY) break;
+    const [x, y] = cellMiddle(cell);
+    const column = Math.floor(x / PEAK_SEPARATION);
+    const row = Math.floor(y / PEAK_SEPARATION);
+    let busier = false;
+    for (let i = -1; i <= 1 && !busier; i++) {
+      for (let j = -1; j <= 1 && !busier; j++) {
+        busier = (seen.get(cellKey(column + i, row + j)) ?? []).some(
+          ([sx, sy, seenCount]) =>
+            seenCount > count && Math.hypot(sx - x, sy - y) < PEAK_SEPARATION,
+        );
+      }
+    }
+    const square = cellKey(column, row);
+    const list = seen.get(square);
+    if (list) list.push([x, y, count]);
+    else seen.set(square, [[x, y, count]]);
+    // As busy as a peak near it, it is part of that one
+    const taken = peaks.some(([px, py]) => Math.hypot(px - x, py - y) < PEAK_SEPARATION);
+    if (!busier && !taken) peaks.push([x, y]);
+  }
+  if (peaks.length < 2) return [main];
+
+  // Each activity goes to the peak its line passes nearest, the first being the main one's
+  const groups = peaks.map((): ClusterInput[] => []);
+  activities.forEach((activity, index) => {
+    let nearest = 0;
+    let gap = Infinity;
+    for (const [x, y] of lines[index]) {
+      peaks.forEach(([px, py], peak) => {
+        const distance = Math.hypot(px - x, py - y);
+        if (distance < gap) [gap, nearest] = [distance, peak];
+      });
+    }
+    groups[nearest].push(activity);
+  });
+  // Its own reach from its own activities, as the others' lines would stretch it over their towns
+  const own = clusterPlace(groups[0]) ?? main;
+  return [
+    { ...own, activities: groups[0].length },
+    ...groups.slice(1).flatMap((group) => {
+      const secondary = group.length >= MIN_PEAK && clusterPlace(group);
+      return secondary ? [{ ...secondary, activities: group.length }] : [];
+    }),
+  ];
+}
+
+/** The size of the squares towns are looked for lines in, in Mercator metres */
+const TOWN_CELL = 2000;
+
+/** The cluster whose lines pass nearest a town, as an index, and how near, in metres */
+export interface NearestCluster {
+  cluster: number;
+  distance: number;
+}
+
+/**
+ * For each town, the cluster whose lines pass nearest it, looking no further than a town may be
+ * suggested from.
+ */
+export function nearestClusters(
+  clusters: readonly (readonly ClusterInput[])[],
+  towns: readonly LatLng[],
+): (NearestCluster | undefined)[] {
+  const projected = towns.map(([lat, lng]) => toMercator(lat, lng));
+  // The towns each square is near enough to
+  const near = new Map<number, number[]>();
+  projected.forEach(({ x, y, cos }, town) => {
+    const rings = Math.ceil((MAX_PLACE_REACH * 1000) / cos / TOWN_CELL);
+    const column = Math.floor(x / TOWN_CELL);
+    const row = Math.floor(y / TOWN_CELL);
+    for (let i = -rings; i <= rings; i++) {
+      for (let j = -rings; j <= rings; j++) {
+        const key = cellKey(column + i, row + j);
+        const list = near.get(key);
+        if (list) list.push(town);
+        else near.set(key, [town]);
+      }
+    }
+  });
+
+  const best = towns.map(() => ({ distance: Infinity, cluster: undefined as number | undefined }));
+  const crossed = new Set<number>();
+  const measured = new Set<number>();
+  clusters.forEach((activities, cluster) => {
+    for (const { map } of activities) {
+      const line = polyline.decode(map).map(([lat, lng]) => toMercator(lat, lng));
+      for (let s = 0; s < line.length; s++) {
+        const q = line[s];
+        const r = line[Math.min(s + 1, line.length - 1)];
+        // Every square the segment crosses, near enough
+        const steps = Math.max(1, Math.ceil(Math.hypot(r.x - q.x, r.y - q.y) / (TOWN_CELL / 2)));
+        crossed.clear();
+        measured.clear();
+        for (let k = 0; k <= steps; k++) {
+          const key = cellKey(
+            Math.floor((q.x + ((r.x - q.x) * k) / steps) / TOWN_CELL),
+            Math.floor((q.y + ((r.y - q.y) * k) / steps) / TOWN_CELL),
+          );
+          if (crossed.has(key)) continue;
+          crossed.add(key);
+          for (const town of near.get(key) ?? []) {
+            if (measured.has(town)) continue;
+            measured.add(town);
+            const { x, y } = projected[town];
+            const distance = squaredDistance(x, y, q.x, q.y, r.x, r.y);
+            if (distance < best[town].distance) best[town] = { distance, cluster };
+          }
+        }
+      }
+    }
+  });
+  return best.map(({ distance, cluster }, town) =>
+    cluster === undefined
+      ? undefined
+      : { cluster, distance: Math.sqrt(distance) * projected[town].cos },
+  );
 }

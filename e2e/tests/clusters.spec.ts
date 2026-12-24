@@ -91,6 +91,22 @@ test.describe('network', () => {
     await expect(totals(page)).toHaveText(activitiesText(activities.length));
   });
 
+  test('an unnamed cluster is offered the town it is centred on', async () => {
+    const first = clusters(page).first();
+    await expect(first.getByRole('button', { name: 'Name it Munich' })).toBeVisible();
+    await expect(first).toContainText('Munich');
+    await expect(page.getByText('Suggested names from GeoNames')).toBeVisible();
+
+    // Offering it keeps nothing for the athlete
+    expect(await serverData(page)).toEqual({ profiles: [], names: {} });
+
+    // The town starts off the field when naming it
+    await first.getByRole('button', { name: 'Name this cluster' }).click();
+    await expect(page.getByRole('textbox', { name: 'Cluster name' })).toHaveValue('Munich');
+    await page.keyboard.press('Escape');
+    await expect(first.getByRole('button', { name: 'Name it Munich' })).toBeVisible();
+  });
+
   test('a name stays with its cluster across a reload', async () => {
     // Nothing is kept for the athlete before they name something
     expect(await serverData(page)).toEqual({ profiles: [], names: {} });
@@ -136,8 +152,24 @@ test.describe('network', () => {
     await expect(profile(page).locator('option:checked')).toHaveText('Runs');
     await expect(totals(page)).toHaveText(activitiesText(runs));
 
-    // The name belongs to the other profile
+    // The name belongs to the other profile, so here the town is offered, and a tick takes it
     await expect(clusters(page).first()).not.toContainText('Home loops');
+    await clusters(page).first().getByRole('button', { name: 'Name it Munich' }).click();
+    await expect(
+      clusters(page).first().getByRole('button', { name: 'Rename Munich' }),
+    ).toBeVisible();
+    await expect
+      .poll(async () => JSON.stringify((await serverData(page)).names))
+      .toContain('"Munich"');
+
+    // Without its name it is offered the town again
+    await clusters(page).first().getByRole('button', { name: 'Rename Munich' }).click();
+    await page.getByRole('textbox', { name: 'Cluster name' }).fill('');
+    await page.keyboard.press('Enter');
+    await clusters(page).first().getByRole('button', { name: 'Name it Munich' }).click();
+    await expect(
+      clusters(page).first().getByRole('button', { name: 'Rename Munich' }),
+    ).toBeVisible();
 
     await profile(page).selectOption({ label: 'All activities' });
     await expect(totals(page)).toHaveText(activitiesText(activities.length));
@@ -268,7 +300,7 @@ test.describe('network', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 
     const confirm = page.getByRole('dialog').filter({ hasText: 'Delete “Runs”?' });
-    await expect(confirm).toContainText('It has no named clusters.');
+    await expect(confirm).toContainText('Its 1 named cluster will be deleted with it');
     await confirm.getByRole('button', { name: 'Cancel' }).click();
     await expect(confirm).toBeHidden();
     await expect(page.getByRole('dialog').filter({ hasText: 'Edit profile' })).toBeVisible();
@@ -281,4 +313,72 @@ test.describe('network', () => {
       .poll(async () => (await serverData(page)).profiles.map(({ name }) => name))
       .not.toContain('Runs');
   });
+
+  test("resetting a profile's names asks first, and takes them all away", async () => {
+    await profile(page).selectOption({ label: 'All activities' });
+    await expect(clusters(page).first()).toContainText('Local loops');
+    await page.getByRole('button', { name: 'Edit profile' }).click();
+    await expect(page.getByRole('dialog')).toContainText(
+      /\d+ clusters?, [1-9]\d* with (a name|names)/,
+    );
+    await page.getByRole('dialog').getByRole('button', { name: 'Reset names' }).click();
+
+    const confirm = page
+      .getByRole('dialog')
+      .filter({ hasText: 'Reset names in “All activities”?' });
+    await expect(confirm).toContainText(/will lose (its name|their names)/);
+    await confirm.getByRole('button', { name: 'Reset names' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(
+      page.getByRole('dialog').getByRole('button', { name: 'Reset names' }),
+    ).toBeHidden();
+    await expect(page.getByRole('dialog')).toContainText(/\d+ clusters?, 0 with names/);
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+    await expect(clusters(page).first()).not.toContainText('Local loops');
+    await expect
+      .poll(async () => JSON.stringify((await serverData(page)).names))
+      .not.toContain('Local loops');
+  });
+});
+
+test('a cluster centred where there is no town is offered those at its other centres', async ({
+  browser,
+}) => {
+  // Half the mountain athlete's activities start at a summit with no town near it, the others
+  // in the towns below, Garmisch-Partenkirchen more than Mittenwald
+  const context = await newContext(browser, CONTEXT_OPTIONS);
+  try {
+    const page = await context.newPage();
+    await page.goto('/');
+    await loadButton(page).click();
+    await logIn(page, { athlete: 'Mountain Athlete' });
+    await expect(loadButton(page)).toHaveAccessibleName('Reload');
+    await page.goto('/network');
+    const first = clusters(page).first();
+
+    await first.getByRole('button', { name: 'Name it Garmisch-Partenkirchen' }).click();
+    const kept = async () =>
+      Object.values((await serverData(page)).names).flatMap((names) => Object.values(names));
+    // Kept at the town's centre rather than the summit's
+    await expect
+      .poll(async () => (await kept()).map(({ name, at }) => [name, at.map(Math.round)]))
+      .toEqual([['Garmisch-Partenkirchen', [47, 11]]]);
+    const [garmisch] = await kept();
+    expect(garmisch.at[1]).toBeCloseTo(11.0958, 2);
+
+    // Renaming offers the town at each of its centres, the name it has marked
+    await first.getByRole('button', { name: 'Rename Garmisch-Partenkirchen' }).click();
+    await expect(first.getByRole('button', { pressed: true })).toHaveText(
+      /^Garmisch-Partenkirchen/,
+    );
+    await first.getByRole('button', { pressed: false }).filter({ hasText: 'Mittenwald' }).click();
+    await expect(page.getByRole('textbox', { name: 'Cluster name' })).toHaveValue('Mittenwald');
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(async () => (await kept()).map(({ name, at }) => [name, at[1].toFixed(2)]))
+      .toEqual([['Mittenwald', '11.26']]);
+  } finally {
+    await context.close();
+  }
 });

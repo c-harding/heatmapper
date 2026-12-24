@@ -258,6 +258,11 @@ if ! scripts/load-styles.ts; then
     echo 'Could not load the map styles, so the generated ones will not be available.' >&2
 fi
 
+# Fetched only when missing, as a fresh copy is the build's job; without one, nothing is suggested
+if ! scripts/load-places.ts --if-missing; then
+    echo 'Could not load the place names, so cluster names will not be suggested.' >&2
+fi
+
 # Stopped before the ports are checked, as its own servers would fail the check
 stop_servers || true
 

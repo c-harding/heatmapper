@@ -8,6 +8,7 @@ import { useSelectionStore } from '@/stores/SelectionStore';
 import { cancelTextSelection } from '@/utils/ui';
 
 import UIIcon from '../ui/UIIcon.vue';
+import { SELECTED_SIDEBAR_ITEM_SELECTOR } from './SidebarItem.vue';
 import SidebarItemCount from './SidebarItemCount.vue';
 import SidebarItemList from './SidebarItemList.vue';
 import SidebarItemStats from './SidebarItemStats.vue';
@@ -23,8 +24,12 @@ const emit = defineEmits<{
 defineSlots<{
   /** In place of the group's date */
   name?: () => unknown;
+  /** Beside the name, without being part of the label it gives the expand button */
+  afterName?: () => unknown;
   /** Controls at the end of the header */
   actions?: () => unknown;
+  /** Under the header, whether or not the items are shown */
+  below?: () => unknown;
   /** Above the items, while they are shown */
   details?: () => unknown;
 }>();
@@ -96,7 +101,11 @@ function clickGroup(e: MouseEvent) {
   >
     <div
       ref="headerRef"
-      :class="$style.sidebarGroupHeader"
+      :class="[
+        $style.sidebarGroupHeader,
+        // Folded, it stands for its rows when scrolling to the selection
+        !isExpanded && someSelected && SELECTED_SIDEBAR_ITEM_SELECTOR,
+      ]"
       @click="clickGroup($event)"
       @dblclick="forceSelect()"
     >
@@ -118,14 +127,18 @@ function clickGroup(e: MouseEvent) {
         <UIIcon icon="keyboard_arrow_right" :rotation="isExpanded ? 90 : 0" />
       </button>
       <div :class="$style.sidebarGroupInfo">
-        <div :id="nameId" :class="$style.sidebarGroupHeaderName">
-          <slot name="name">{{ group.date }}</slot>
+        <div :class="$style.sidebarGroupHeaderNameRow">
+          <div :id="nameId" :class="$style.sidebarGroupHeaderName">
+            <slot name="name">{{ group.date }}</slot>
+          </div>
+          <slot name="afterName" />
         </div>
         <SidebarItemCount :counts="group.stats" />
         <SidebarItemStats :item="group.stats" />
       </div>
       <slot name="actions" />
     </div>
+    <slot name="below" />
     <Transition>
       <div v-if="isExpanded" :class="$style.sidebarGroupItems">
         <!-- One child, as the rows animate open around it -->
@@ -190,6 +203,16 @@ function clickGroup(e: MouseEvent) {
     font-size: 21px;
     margin-inline-start: 4px;
   }
+}
+
+.sidebarGroupHeaderNameRow {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.sidebarGroupHeaderName {
+  min-width: 0;
 }
 
 .sidebarGroup:not(:first-child) {

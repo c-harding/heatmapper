@@ -45,6 +45,7 @@ export default function apiRouter(domain: string, wsInstance: ws.Instance, relay
   const networkHandler = new NetworkHandler(domain);
   router.get('/network', networkHandler.get);
   router.post('/network', ownPages, networkHandler.post);
+  router.post('/network/places', ownPages, networkHandler.places);
 
   const hookHandler = new HookHandler(domain, relay);
   router.post('/hook/relay/forwarded', hookHandler.forwarded);

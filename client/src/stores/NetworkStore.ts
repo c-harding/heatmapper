@@ -5,15 +5,24 @@ import {
   type ClusterNames,
   type LatLng,
   MAX_NAMES_PER_PROFILE,
+  MAX_PLACES_PER_REQUEST,
   MAX_PROFILES,
   type NetworkData,
+  type PlaceQuery,
+  type Town,
   withinNetworkLimits,
 } from '@strava-heatmapper/shared/interfaces';
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 
 import { allFilterFields, type FilterModel, makeMapItemFilter } from '@/types/FilterModel';
-import { centreInWorker, clusterInWorker, SupersededError } from '@/utils/network/clusterInWorker';
+import { type ClusterPlace } from '@/utils/network/cluster';
+import {
+  clusterInWorker,
+  nearestInWorker,
+  placesInWorker,
+  SupersededError,
+} from '@/utils/network/clusterInWorker';
 import { combineStats } from '@/utils/stats';
 import {
   loadClusterNames,
@@ -46,10 +55,22 @@ export interface NetworkCluster extends MapItemGroup {
   group?: number;
   /** The name shown, and the key it is kept under */
   name?: ClusterAlias;
+  /** For one with no name, the town it is centred on, as a name it might be given */
+  suggestion?: Suggestion;
+  /** The towns at each of its centres, its own first, to offer when it is named */
+  suggestions: readonly Suggestion[];
   /** Names of clusters that have since joined this one */
   alsoNamed: ClusterAlias[];
   /** Whether this gathers the activities that connect to nothing */
   disconnected: boolean;
+}
+
+export interface Suggestion {
+  name: string;
+  /** The centre the town is at, which the name is kept at if taken */
+  at: LatLng;
+  /** How many of the cluster's activities are around that centre */
+  activities: number;
 }
 
 interface ClusterResult {
@@ -190,7 +211,10 @@ export const useNetworkStore = defineStore('network', () => {
    */
   function change(made: StoredNetworkChange) {
     if (!withinNetworkLimits(data(), made)) return;
-    if (made.type === 'deleteProfile' && unsaved(made.id)) {
+    if (
+      (made.type === 'deleteProfile' && unsaved(made.id)) ||
+      (made.type === 'clearNames' && unsaved(made.profile))
+    ) {
       applyNetworkChange(data(), made);
       return;
     }
@@ -280,6 +304,10 @@ export const useNetworkStore = defineStore('network', () => {
     { immediate: true },
   );
 
+  /** Suggested names, by profile and cluster */
+  const suggestions = shallowRef<Readonly<Record<string, readonly Suggestion[]>>>({});
+  const suggestionKey = (profile: string, id: string) => `${profile}:${id}`;
+
   /** The clusters of the last result, largest first, then the activities that connect to none */
   const clusters = computed<readonly NetworkCluster[]>(() => {
     const { profile, activities: list, groups, placed } = result.value;
@@ -320,6 +348,8 @@ export const useNetworkStore = defineStore('network', () => {
         id: oldest.id,
         group: index,
         name,
+        suggestion: name ? undefined : suggestions.value[suggestionKey(profile, oldest.id)]?.[0],
+        suggestions: suggestions.value[suggestionKey(profile, oldest.id)] ?? [],
         alsoNamed,
         disconnected: false,
       });
@@ -331,11 +361,166 @@ export const useNetworkStore = defineStore('network', () => {
         items,
         stats: combineStats(items),
         date: 'Disconnected',
+        suggestions: [],
         alsoNamed: [],
         disconnected: true,
       });
     }
     return found;
+  });
+
+  /**
+   * Towns asked about since the page opened, by point to two decimal places, which is about a
+   * kilometre, and by reach to the kilometre
+   */
+  const placeTowns: Record<string, Town[]> = {};
+  const placeKey = ({ at: [lat, lng], reach }: PlaceQuery) =>
+    `${lat.toFixed(2)},${lng.toFixed(2)},${reach.toFixed(0)}`;
+
+  /** Each cluster's centre and reach as last found, by profile and cluster, with its size then */
+  const places = new Map<string, { size: number; places: ClusterPlace[] }>();
+
+  /** Asks the server for the towns near places not asked about before, in as many requests as it takes. */
+  async function askPlaceTowns(queries: readonly PlaceQuery[]) {
+    const unknown = new Map<string, PlaceQuery>();
+    for (const point of queries) {
+      const key = placeKey(point);
+      if (!(key in placeTowns)) unknown.set(key, point);
+    }
+    const keys = [...unknown.keys()];
+    for (let start = 0; start < keys.length; start += MAX_PLACES_PER_REQUEST) {
+      const batch = keys.slice(start, start + MAX_PLACES_PER_REQUEST);
+      const response = await fetch('/api/network/places', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ places: batch.map((key) => unknown.get(key)) }),
+      });
+      if (!response.ok) {
+        if (response.status !== 401) {
+          console.error('Could not suggest names', response.status, await response.text());
+        }
+        return;
+      }
+      const { towns } = (await response.json()) as { towns: Town[][] };
+      batch.forEach((key, i) => (placeTowns[key] = towns[i] ?? []));
+    }
+  }
+
+  const townKey = ({ name, at }: Town) => `${name}@${at.join(',')}`;
+
+  /** How near a cluster's lines must pass a town's point, in metres, for it to cover the town */
+  const COVERED_TOWN = 500;
+
+  /** A town's owner: the cluster whose lines pass nearest it, and how near, in metres */
+  interface Owner {
+    id: string;
+    distance: number;
+  }
+
+  /** For each town looked at with the current clusters, the one passing nearest it */
+  let owners = { of: undefined as ClusterResult | undefined, by: new Map<string, Owner>() };
+
+  /** The clusters that pass nearest the towns, as far as any pass near enough. */
+  async function townOwners(towns: readonly Town[]): Promise<ReadonlyMap<string, Owner>> {
+    const current = result.value;
+    if (owners.of !== current) owners = { of: current, by: new Map() };
+    const known = owners.by;
+    const unknown = [...new Map(towns.map((town) => [townKey(town), town])).values()].filter(
+      (town) => !known.has(townKey(town)),
+    );
+    if (!unknown.length) return known;
+    const all = clusters.value.filter(({ id }) => id);
+    const nearest = await nearestInWorker(
+      all.map(({ items }) => items),
+      unknown.map(({ at }) => at),
+    );
+    unknown.forEach((town, i) => {
+      const found = nearest[i];
+      const id = found && all[found.cluster].id;
+      if (found && id) known.set(townKey(town), { id, distance: found.distance });
+    });
+    return known;
+  }
+
+  /**
+   * Suggests towns as names for each cluster: the one it is centred on, or failing that one of its
+   * secondary centres, then the rest, for naming it otherwise.
+   */
+  async function suggest() {
+    const { profile } = result.value;
+    const all = clusters.value.flatMap((cluster) =>
+      cluster.id ? [{ cluster, id: cluster.id, key: suggestionKey(profile, cluster.id) }] : [],
+    );
+    const stale = all.filter(({ cluster, key }) => places.get(key)?.size !== cluster.items.length);
+    if (stale.length) {
+      const found = await placesInWorker(
+        stale.map(({ cluster }) => cluster.items),
+        true,
+      );
+      stale.forEach(({ cluster, key }, i) =>
+        places.set(key, { size: cluster.items.length, places: found[i] }),
+      );
+    }
+    const placesOf = (key: string) => places.get(key)?.places ?? [];
+    await askPlaceTowns(all.flatMap(({ key }) => placesOf(key)));
+
+    // A town goes to the cluster, named or not, whose lines pass nearest it
+    const owners = await townOwners(
+      all.flatMap(({ key }) => placesOf(key).flatMap((place) => placeTowns[placeKey(place)] ?? [])),
+    );
+
+    /** The town a cluster takes from around one of its places, if it owns any there */
+    const townAt = (place: PlaceQuery, id: string) => {
+      const owned = (placeTowns[placeKey(place)] ?? []).flatMap((town) => {
+        const owner = owners.get(townKey(town));
+        return owner?.id === id ? [{ name: town.name, distance: owner.distance }] : [];
+      });
+      // One its lines pass through comes first, as a town it only lies near is less its own
+      return (owned.find(({ distance }) => distance <= COVERED_TOWN) ?? owned[0])?.name;
+    };
+
+    const next = { ...suggestions.value };
+    let changed = false;
+    for (const { id, key } of all) {
+      // Its own place first, then its secondary centres, each town once
+      const found: Suggestion[] = [];
+      for (const place of placesOf(key)) {
+        const name = townAt(place, id);
+        if (name && !found.some((suggestion) => suggestion.name === name)) {
+          found.push({ name, at: place.at, activities: place.activities });
+        }
+      }
+      if (JSON.stringify(found) === JSON.stringify(next[key] ?? [])) continue;
+      if (found.length) next[key] = found;
+      else delete next[key];
+      changed = true;
+    }
+    if (changed) suggestions.value = next;
+  }
+
+  let suggesting = false;
+  let suggestAgain = false;
+  async function suggestInTurn() {
+    if (suggesting) {
+      suggestAgain = true;
+      return;
+    }
+    suggesting = true;
+    try {
+      do {
+        suggestAgain = false;
+        await suggest();
+      } while (suggestAgain);
+    } catch (cause) {
+      console.error('Could not suggest names', cause);
+    } finally {
+      suggesting = false;
+    }
+  }
+
+  // Once the activities have loaded, so that half-loaded clusters are not looked up
+  watch([active, () => activityStore.loading, clusters], ([isActive, loading]) => {
+    if (isActive && !loading) void suggestInTurn();
   });
 
   /** The activities of each activity's cluster, which is itself alone where it connects to none */
@@ -365,21 +550,27 @@ export const useNetworkStore = defineStore('network', () => {
   );
 
   /**
-   * Name a cluster, or take its name away with a blank one. A new name is kept at the cluster's
+   * Name a cluster, or take its name away with a blank one. A name is kept at `centre`, a point on
+   * the cluster's lines such as the centre a suggested town is at, or else at the cluster's own
    * centre, and goes to whichever cluster passes near there.
    */
-  async function rename(cluster: NetworkCluster, name: string) {
+  async function rename(cluster: NetworkCluster, name: string, centre?: LatLng) {
     const { profile } = result.value;
     const trimmed = name.trim();
     if (cluster.name) {
       const current = names.value[profile]?.[cluster.name.key];
-      if (current)
-        setName(profile, cluster.name.key, trimmed ? { ...current, name: trimmed } : null);
+      if (current) {
+        setName(
+          profile,
+          cluster.name.key,
+          trimmed ? { ...current, name: trimmed, at: centre ?? current.at } : null,
+        );
+      }
       return;
     }
     if (!trimmed || cluster.group === undefined) return;
     const before = result.value;
-    const at = await centreInWorker(cluster.items);
+    const at = centre ?? (await placesInWorker([cluster.items]))[0]?.[0]?.at;
     if (!at || result.value.profile !== profile) return;
     const key = at.join(',');
     setName(profile, key, { name: trimmed, created: Date.now(), at });
@@ -390,6 +581,11 @@ export const useNetworkStore = defineStore('network', () => {
       placed: { ...before.placed, [key]: cluster.group },
       looked: new Set([...before.looked, key]),
     };
+  }
+
+  /** Give a cluster the name suggested for it. */
+  function acceptSuggestion(cluster: NetworkCluster) {
+    if (cluster.suggestion) void rename(cluster, cluster.suggestion.name, cluster.suggestion.at);
   }
 
   /** Show one of the names a cluster is also known by in place of its own. */
@@ -422,6 +618,11 @@ export const useNetworkStore = defineStore('network', () => {
     change({ type: 'deleteProfile', id });
   }
 
+  /** Takes the names away from every cluster in a profile. */
+  function clearNames(profile: string) {
+    if (names.value[profile]) change({ type: 'clearNames', profile });
+  }
+
   return {
     active,
     profiles,
@@ -439,10 +640,12 @@ export const useNetworkStore = defineStore('network', () => {
 
     clusterOf,
     rename,
+    acceptSuggestion,
     preferAlias,
     forgetAlias,
     draftProfile,
     saveProfile,
     deleteProfile,
+    clearNames,
   };
 });

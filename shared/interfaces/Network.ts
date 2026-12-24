@@ -31,6 +31,8 @@ export type NetworkChange<Filter = Record<string, unknown>> =
   | { type: 'profile'; profile: NetworkProfile<Filter> }
   /** Remove a profile and its names */
   | { type: 'deleteProfile'; id: string }
+  /** Take away every name in a profile */
+  | { type: 'clearNames'; profile: string }
   /** Name a cluster in a profile, or, with null, take the name away */
   | { type: 'name'; profile: string; key: string; name: ClusterName | null };
 
@@ -40,6 +42,25 @@ export const MAX_PROFILES = 5;
 export const MAX_NAME_LENGTH = 100;
 /** The most named clusters a profile may keep */
 export const MAX_NAMES_PER_PROFILE = 1000;
+/** The most points whose names are asked for at once */
+export const MAX_PLACES_PER_REQUEST = 200;
+/** The furthest a town may be from a point for its name to be suggested, in km */
+export const MAX_PLACE_REACH = 15;
+
+/** The most towns offered for one point, best first */
+export const MAX_TOWNS_PER_PLACE = 5;
+
+/** A town a cluster might be named after */
+export interface Town {
+  name: string;
+  at: LatLng;
+}
+
+/** A point to suggest a name for, from the towns within `reach` km of it */
+export interface PlaceQuery {
+  at: LatLng;
+  reach: number;
+}
 
 /** Whether a change keeps the data within its limits, as one that adds nothing always does. */
 export function withinNetworkLimits<Filter>(
@@ -53,6 +74,7 @@ export function withinNetworkLimits<Filter>(
         data.profiles.some(({ id }) => id === change.profile.id)
       );
     case 'deleteProfile':
+    case 'clearNames':
       return true;
     case 'name': {
       const names = data.names[change.profile] ?? {};
@@ -81,6 +103,9 @@ export function applyNetworkChange<Filter>(
       delete data.names[change.id];
       break;
     }
+    case 'clearNames':
+      delete data.names[change.profile];
+      break;
     case 'name': {
       if (change.name) {
         (data.names[change.profile] ??= {})[change.key] = {
@@ -131,6 +156,16 @@ export function readLatLng(value: unknown): LatLng {
   return [lat, lng];
 }
 
+/** Checks that a value is a place query, throwing a TypeError if not. */
+export function readPlaceQuery(value: unknown): PlaceQuery {
+  if (!isObject(value)) throw new TypeError('A place must be an object');
+  const { reach } = value;
+  if (typeof reach !== 'number' || !(reach >= 0 && reach <= MAX_PLACE_REACH)) {
+    throw new TypeError(`A reach must be a number of km up to ${MAX_PLACE_REACH}`);
+  }
+  return { at: readLatLng(value.at), reach };
+}
+
 /** Checks that a value sent as a change is one, throwing a TypeError if not. */
 export function readNetworkChange(value: unknown): NetworkChange {
   if (!isObject(value)) throw new TypeError('A change must be an object');
@@ -151,6 +186,8 @@ export function readNetworkChange(value: unknown): NetworkChange {
     }
     case 'deleteProfile':
       return { type: 'deleteProfile', id: readId(value.id, 'A profile id') };
+    case 'clearNames':
+      return { type: 'clearNames', profile: readId(value.profile, 'A profile id') };
     case 'name': {
       const { name } = value;
       if (name !== null && !isObject(name)) throw new TypeError('A name must be an object or null');
@@ -169,6 +206,6 @@ export function readNetworkChange(value: unknown): NetworkChange {
       };
     }
     default:
-      throw new TypeError('A change must be of type profile, deleteProfile or name');
+      throw new TypeError('A change must be of type profile, deleteProfile, clearNames or name');
   }
 }

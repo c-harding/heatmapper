@@ -1,15 +1,19 @@
 import { SESSIONS_DIR } from '@strava-heatmapper/shared/config/dotenv';
 import {
   applyNetworkChange,
+  MAX_PLACES_PER_REQUEST,
   type NetworkChange,
   type NetworkData,
+  type PlaceQuery,
   readNetworkChange,
+  readPlaceQuery,
   withinNetworkLimits,
 } from '@strava-heatmapper/shared/interfaces';
 import { type Request, type RequestHandler } from 'express';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 
+import { townsNearAll } from '../places';
 import { extractRequestToken } from '../request-utils';
 import { Strava } from '../strava';
 import { deleteFile, updateFile } from '../strava/file';
@@ -91,5 +95,25 @@ export class NetworkHandler {
       console.error('Could not change network data:', e);
       res.status(500).send({ type: 'Internal Server Error' });
     }
+  };
+
+  /** Answers points with the towns that clusters centred there might be named after. */
+  readonly places: RequestHandler = async (req, res) => {
+    const { places } = (req.body ?? {}) as { places?: unknown };
+    let parsed: PlaceQuery[];
+    try {
+      if (!Array.isArray(places) || places.length > MAX_PLACES_PER_REQUEST) {
+        throw new TypeError(`Send places, as an array of at most ${MAX_PLACES_PER_REQUEST}`);
+      }
+      parsed = places.map(readPlaceQuery);
+    } catch (e) {
+      res.status(400).send({ type: 'Bad Request', error: (e as Error).message });
+      return;
+    }
+    if (!(await this.athlete(req).catch(() => undefined))) {
+      res.status(401).send({ type: 'Unauthorized', error: 'Not signed in' });
+      return;
+    }
+    res.send({ towns: await townsNearAll(parsed) });
   };
 }
