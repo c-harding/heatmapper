@@ -11,6 +11,7 @@ const {
   pickList?: string[] | ((model: string) => string[]);
   pickListId?: string;
   placeholder?: string;
+  maxlength?: number;
   disabled?: boolean;
   readonly?: boolean;
   type?: InputTypeHTMLAttribute;
@@ -74,6 +75,7 @@ const pickListId = computed(() =>
       :name
       :list="pickListId"
       :placeholder
+      :maxlength
       :disabled
       :readonly
       :type

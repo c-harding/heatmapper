@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { MAX_NAME_LENGTH } from '@strava-heatmapper/shared/interfaces';
+import { computed, reactive, ref, watch } from 'vue';
 
 import { provideFilterTarget } from '@/services/useFilterTarget';
 import { type NetworkProfile, useNetworkStore } from '@/stores/NetworkStore';
 import { liveRange } from '@/types/FilterModel';
 
 import SidebarFilter from '../sidebar/SidebarFilter.vue';
+import ErrorTooltip from '../tooltip/ErrorTooltip.vue';
+import { useErrorTooltip } from '../tooltip/useErrorTooltip';
 import UIVerticalTabContainer from '../ui/tabs/UIVerticalTabContainer.vue';
 import UIButton from '../ui/UIButton.vue';
 import UIModal from '../ui/UIModal.vue';
@@ -23,6 +26,17 @@ const networkStore = useNetworkStore();
 
 const name = ref(profile.name);
 const filter = reactive({ ...profile.filter });
+
+const { targetRef: nameLabel, errorMessage: warning, dismissLast, showError } = useErrorTooltip();
+watch(name, (value) => {
+  if (value.length >= MAX_NAME_LENGTH) {
+    showError(`Names can be up to ${MAX_NAME_LENGTH} characters`);
+  }
+});
+// Not left behind on the page once the dialog has gone
+watch(open, (isOpen) => {
+  if (!isOpen) dismissLast();
+});
 
 provideFilterTarget({
   model: filter,
@@ -57,14 +71,20 @@ function remove() {
 <template>
   <UIModal v-model="open" :class="$style.dialog" :heading="isNew ? 'New profile' : 'Edit profile'">
     <form :class="$style.form" @submit.prevent="save">
-      <label :class="$style.name">
+      <label ref="nameLabel" :class="$style.name">
         <span>Name</span>
-        <UITextField v-model="name" placeholder="Running and walking" />
+        <UITextField
+          v-model="name"
+          placeholder="Running and walking"
+          :maxlength="MAX_NAME_LENGTH"
+        />
       </label>
 
       <UIVerticalTabContainer v-slot="{ makeTab }" bare>
         <SidebarFilter :tab="makeTab('filter')" />
       </UIVerticalTabContainer>
+
+      <ErrorTooltip :errorMessage="warning" @dismiss="dismissLast" />
 
       <div :class="$style.buttons">
         <UIButton v-if="canDelete" danger icon="delete" @click="remove"> Delete </UIButton>

@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { MAX_NAME_LENGTH, MAX_NAMES_PER_PROFILE } from '@strava-heatmapper/shared/interfaces';
 import { nextTick, ref } from 'vue';
 
 import { type NetworkCluster, useNetworkStore } from '@/stores/NetworkStore';
 
 import SidebarGroup from '../sidebar/SidebarGroup.vue';
+import ErrorTooltip from '../tooltip/ErrorTooltip.vue';
+import { useErrorTooltip } from '../tooltip/useErrorTooltip';
 import UIIcon from '../ui/UIIcon.vue';
 
 const { cluster } = defineProps<{ cluster: NetworkCluster }>();
@@ -17,12 +20,38 @@ const networkStore = useNetworkStore();
 const editing = ref(false);
 const draft = ref('');
 const input = ref<HTMLInputElement>();
+const renameButton = ref<HTMLButtonElement>();
+
+const {
+  targetRef: warningTarget,
+  errorMessage: warning,
+  dismissLast,
+  showError,
+} = useErrorTooltip();
+
+function warn(target: HTMLElement | undefined, message: string) {
+  warningTarget.value = target;
+  showError(message);
+}
 
 async function startEditing() {
+  if (!cluster.name && !networkStore.canName) {
+    warn(
+      renameButton.value,
+      `Up to ${MAX_NAMES_PER_PROFILE.toLocaleString('en-GB')} clusters can be named in a profile: clear a name to make room`,
+    );
+    return;
+  }
   draft.value = cluster.name?.name ?? '';
   editing.value = true;
   await nextTick();
   input.value?.select();
+}
+
+function checkLength() {
+  if (draft.value.length >= MAX_NAME_LENGTH) {
+    warn(input.value, `Names can be up to ${MAX_NAME_LENGTH} characters`);
+  }
 }
 
 function finishEditing(save: boolean) {
@@ -43,6 +72,8 @@ function finishEditing(save: boolean) {
           :class="$style.input"
           aria-label="Cluster name"
           placeholder="Unnamed"
+          :maxlength="MAX_NAME_LENGTH"
+          @input="checkLength"
           @click.stop
           @dblclick.stop
           @blur="finishEditing(true)"
@@ -55,6 +86,7 @@ function finishEditing(save: boolean) {
     </template>
     <template v-if="!cluster.disconnected && !editing" #actions>
       <button
+        ref="renameButton"
         type="button"
         :class="$style.rename"
         :aria-label="cluster.name ? `Rename ${cluster.name.name}` : 'Name this cluster'"
@@ -88,6 +120,7 @@ function finishEditing(save: boolean) {
       </div>
     </template>
   </SidebarGroup>
+  <ErrorTooltip :errorMessage="warning" @dismiss="dismissLast" />
 </template>
 
 <style module lang="scss">
