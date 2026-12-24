@@ -117,7 +117,7 @@ function clickGroup(e: MouseEvent) {
       >
         <UIIcon icon="keyboard_arrow_right" :rotation="isExpanded ? 90 : 0" />
       </button>
-      <div :class="$style.sideBarGroupInfo">
+      <div :class="$style.sidebarGroupInfo">
         <div :id="nameId" :class="$style.sidebarGroupHeaderName">
           <slot name="name">{{ group.date }}</slot>
         </div>
@@ -179,6 +179,7 @@ function clickGroup(e: MouseEvent) {
 
   > .sidebarGroupInfo {
     flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
   }
