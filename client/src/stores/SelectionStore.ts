@@ -38,6 +38,11 @@ export const useSelectionStore = defineStore('selection', () => {
       : activityStore.mapItems;
   });
 
+  /** The visible items in the order the list shows them, which a shift-click selects a range of */
+  const listedItems = computed(() =>
+    networkStore.active ? networkStore.clusters.flatMap(({ items }) => items) : visibleItems.value,
+  );
+
   const visibleGroupedItems = computed<readonly MapItemGroup[]>(() =>
     groupMapItems(visibleItems.value, activityStore.groupLevel),
   );
@@ -63,10 +68,10 @@ export const useSelectionStore = defineStore('selection', () => {
 
     const limits = new Set<string>([...base, ...to]);
 
-    const start = visibleItems.value.findIndex(({ id }) => limits.has(id));
+    const start = listedItems.value.findIndex(({ id }) => limits.has(id));
     if (start === -1) return limits;
-    const end = visibleItems.value.findLastIndex(({ id }) => limits.has(id));
-    return new Set(visibleItems.value.slice(start, end + 1).map(({ id }) => id));
+    const end = listedItems.value.findLastIndex(({ id }) => limits.has(id));
+    return new Set(listedItems.value.slice(start, end + 1).map(({ id }) => id));
   }
 
   function toggleAll(ids: string[]) {
