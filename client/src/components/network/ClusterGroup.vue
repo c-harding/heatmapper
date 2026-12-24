@@ -67,16 +67,24 @@ function finishEditing(save: boolean) {
     <template v-if="cluster.alsoNamed.length" #details>
       <div :class="$style.aliases">
         <span :class="$style.aliasesHeading">Also named</span>
-        <button
-          v-for="alias of cluster.alsoNamed"
-          :key="alias.anchor"
-          type="button"
-          :class="$style.alias"
-          :title="`Call this cluster ${alias.name}`"
-          @click="networkStore.preferAlias(cluster, alias)"
-        >
-          {{ alias.name }}
-        </button>
+        <span v-for="alias of cluster.alsoNamed" :key="alias.anchor" :class="$style.alias">
+          <button
+            type="button"
+            :class="$style.aliasName"
+            :title="`Call this cluster ${alias.name}`"
+            @click="networkStore.preferAlias(cluster, alias)"
+          >
+            {{ alias.name }}
+          </button>
+          <button
+            type="button"
+            :class="$style.aliasRemove"
+            :aria-label="`Forget the name ${alias.name}`"
+            @click="networkStore.forgetAlias(alias)"
+          >
+            <UIIcon icon="close" inline />
+          </button>
+        </span>
       </div>
     </template>
   </SidebarGroup>
@@ -150,14 +158,43 @@ function finishEditing(save: boolean) {
 }
 
 .alias {
-  font: inherit;
+  display: flex;
   font-size: 0.875em;
-  min-height: var(--tap-min);
-  padding: 0 0.75em;
+  height: var(--tap-min);
   border: 1px solid var(--background-weak);
   border-radius: calc(var(--tap-min) / 2);
   background: var(--background-full);
-  color: inherit;
-  cursor: pointer;
+  overflow: hidden;
+
+  > button {
+    all: unset;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--background-mid);
+    }
+
+    &:focus-visible {
+      outline: revert;
+      outline-offset: -2px;
+    }
+  }
+
+  // Between the name and the cross, shared by the two buttons
+  --gap: calc(var(--tap-min) / 2 - 0.5em);
+
+  // Inside the rule above, which would otherwise unset their padding. In from the left as far
+  // as the cross is from the right.
+  > .aliasName {
+    padding-inline: var(--gap) calc(var(--gap) / 2);
+  }
+
+  // The cross at the centre of the pill's rounded end
+  > .aliasRemove {
+    display: grid;
+    place-items: center;
+    padding-inline: calc(var(--gap) / 2) var(--gap);
+    color: var(--color-mid);
+  }
 }
 </style>
