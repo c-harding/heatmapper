@@ -124,6 +124,9 @@ a[href] {
   --background-full: #fff;
   --background-pure: #fff;
   --background-error: #ffebe9;
+  --color-on-error: #cf222e;
+  --background-success: #dafbe1;
+  --color-on-success: #116329;
   --transition-speed: 0.5s;
   --transition-ease: ease-in-out;
   --bold-color: #fc4c02;
@@ -165,6 +168,9 @@ a[href] {
     --background-full: #222;
     --background-pure: #000;
     --background-error: hsl(0 90% 30%);
+    --color-on-error: #fff;
+    --background-success: hsl(130 60% 22%);
+    --color-on-success: #fff;
     --bold-color: #fc4c02;
     --danger-color: #ffa198;
     --danger-fill: #b62324;

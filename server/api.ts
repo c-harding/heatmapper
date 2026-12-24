@@ -32,6 +32,7 @@ export default function apiRouter(domain: string, wsInstance: ws.Instance, relay
 
   const userHandler = new UserHandler(domain);
   router.get('/user', userHandler.get);
+  router.get('/user/connect', userHandler.connect);
   router.delete('/user', userHandler.delete);
 
   const calendarHandler = new CalendarHandler(domain);

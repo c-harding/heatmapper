@@ -1,13 +1,9 @@
-import {
-  type CalendarRange,
-  LOGIN_FAILURE_SHOWN,
-  type LoginFailure,
-} from '@strava-heatmapper/shared/interfaces';
+import { type CalendarRange, type LoginFailure } from '@strava-heatmapper/shared/interfaces';
 import { defineStore } from 'pinia';
 
 import { TooltipError } from '@/components/tooltip/TooltipError';
 
-import { isLoginFailure, openLoginWindow } from './ContinueLoginStore';
+import { openReportingLoginWindow } from './ContinueLoginStore';
 import { useUserStore } from './UserStore';
 
 /** What to tell of each way the calendar's login can fail, unless it needs no telling */
@@ -23,44 +19,23 @@ const failureMessages: Record<LoginFailure, string | undefined> = {
 export const useCalendarStore = defineStore('calendar', () => {
   const userStore = useUserStore();
 
-  /** Hears the login window say how it went */
-  let listener: ((e: MessageEvent<unknown>) => void) | undefined;
-
   /**
    * Opens the calendar's login window, which creates the link by logging in to Strava on the
    * calendar's behalf, and shows the link once the window reports it done. Must be called in a
    * click, for the browser to allow the window. Resolves to whether it logged in, and rejects if the
    * window reports a failure worth telling. With `again`, a working calendar logs in again too.
    */
-  function connect({ again = false } = {}): Promise<boolean> {
-    const popup = openLoginWindow(`/api/calendar/connect${again ? '?again' : ''}`);
-    if (!popup) {
-      throw new TooltipError('Cannot open the Strava login, please allow pop-ups for this site', {
-        timeout: 0,
-      });
+  async function connect({ again = false } = {}): Promise<boolean> {
+    const failure = await openReportingLoginWindow(`/api/calendar/connect${again ? '?again' : ''}`);
+    if (!failure) {
+      await userStore.getUser();
+      return true;
     }
-    if (listener) window.removeEventListener('message', listener);
-    return new Promise((resolve, reject) => {
-      listener = (e) => {
-        if (e.source !== popup || e.origin !== window.location.origin) return;
-        const failure = isLoginFailure(e.data) ? e.data.reason : undefined;
-        if (e.data !== 'heatmapper:logged-in' && !failure) return;
-        window.removeEventListener('message', listener!);
-        listener = undefined;
-        if (failure) {
-          // The window stays open, showing what went wrong, until told it has been shown here
-          popup.postMessage(LOGIN_FAILURE_SHOWN, window.location.origin);
-          // Without a session, asking for the user brings up the login prompt
-          if (failure === 'signed-out') void userStore.getUser();
-          const message = failureMessages[failure];
-          if (message) reject(new TooltipError(message, { timeout: 0 }));
-          else resolve(false);
-        } else {
-          resolve(userStore.getUser().then(() => true));
-        }
-      };
-      window.addEventListener('message', listener);
-    });
+    // Without a session, asking for the user brings up the login prompt
+    if (failure === 'signed-out') void userStore.getUser();
+    const message = failureMessages[failure];
+    if (message) throw new TooltipError(message, { timeout: 0 });
+    return false;
   }
 
   /** Changes some of the calendar's options */

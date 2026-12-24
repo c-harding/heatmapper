@@ -6,6 +6,7 @@ export {
   calendarRanges,
   type CalendarStatus,
   type CalendarUrls,
+  type Permissions,
   type default as UserInfo,
   type UserCache,
   userCacheToUserInfo,
