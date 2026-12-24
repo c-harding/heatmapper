@@ -49,11 +49,11 @@ function finishEditing(save: boolean) {
           @keydown.esc.stop.prevent="finishEditing(false)"
         />
       </form>
-      <span v-else :class="[$style.name, !cluster.name && !cluster.unconnected && $style.unnamed]">
+      <span v-else :class="[$style.name, !cluster.name && !cluster.disconnected && $style.unnamed]">
         {{ cluster.date }}
       </span>
     </template>
-    <template v-if="!cluster.unconnected && !editing" #actions>
+    <template v-if="!cluster.disconnected && !editing" #actions>
       <button
         type="button"
         :class="$style.rename"

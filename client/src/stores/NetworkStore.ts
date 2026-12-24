@@ -25,14 +25,14 @@ export interface ClusterAlias {
 }
 
 export interface NetworkCluster extends MapItemGroup {
-  /** The oldest activity, which a new name is kept against; none for the unconnected */
+  /** The oldest activity, which a new name is kept against; none for the disconnected */
   anchor?: string;
   /** The name shown, and the activity it is kept against */
   name?: ClusterAlias;
   /** Names of clusters that have since joined this one */
   alsoNamed: ClusterAlias[];
   /** Whether this gathers the activities that connect to nothing */
-  unconnected: boolean;
+  disconnected: boolean;
 }
 
 interface ClusterResult {
@@ -149,7 +149,7 @@ export const useNetworkStore = defineStore('network', () => {
         anchor: oldest.id,
         name,
         alsoNamed,
-        unconnected: false,
+        disconnected: false,
       });
     }
 
@@ -158,9 +158,9 @@ export const useNetworkStore = defineStore('network', () => {
       found.push({
         items,
         stats: combineStats(items),
-        date: 'Unconnected',
+        date: 'Disconnected',
         alsoNamed: [],
-        unconnected: true,
+        disconnected: true,
       });
     }
     return found;
@@ -180,8 +180,8 @@ export const useNetworkStore = defineStore('network', () => {
   /** The activities of each activity's cluster, which is itself alone where it connects to none */
   const clusterIds = computed(() => {
     const byActivity = new Map<string, string[]>();
-    for (const { items, unconnected } of clusters.value) {
-      if (unconnected) continue;
+    for (const { items, disconnected } of clusters.value) {
+      if (disconnected) continue;
       const ids = items.map((item) => item.id);
       for (const id of ids) byActivity.set(id, ids);
     }
