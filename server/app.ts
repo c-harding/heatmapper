@@ -68,6 +68,9 @@ const compiledFrontEnd = __filename.includes('/dist/') ? '../client' : '../dist/
 // Middleware for serving frontend directory
 const staticFileMiddleware = express.static(compiledFrontEnd);
 
+// Named by their content, so a change comes under a new name, and these can be kept for good
+app.use('/assets', express.static(`${compiledFrontEnd}/assets`, { immutable: true, maxAge: '1y' }));
+
 // 1st call for unredirected requests
 app.use(staticFileMiddleware);
 
