@@ -369,9 +369,7 @@ test('a cluster centred where there is no town is offered those at its other cen
 
     // Renaming offers the town at each of its centres, the name it has marked
     await first.getByRole('button', { name: 'Rename Garmisch-Partenkirchen' }).click();
-    await expect(first.getByRole('button', { pressed: true })).toHaveText(
-      /^Garmisch-Partenkirchen/,
-    );
+    await expect(first.getByRole('button', { pressed: true })).toHaveText(/Garmisch-Partenkirchen/);
     await first.getByRole('button', { pressed: false }).filter({ hasText: 'Mittenwald' }).click();
     await expect(page.getByRole('textbox', { name: 'Cluster name' })).toHaveValue('Mittenwald');
     await page.keyboard.press('Enter');

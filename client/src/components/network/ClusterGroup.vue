@@ -7,6 +7,7 @@ import { type NetworkCluster, useNetworkStore } from '@/stores/NetworkStore';
 import SidebarGroup from '../sidebar/SidebarGroup.vue';
 import ErrorTooltip from '../tooltip/ErrorTooltip.vue';
 import { useErrorTooltip } from '../tooltip/useErrorTooltip';
+import UIButton from '../ui/UIButton.vue';
 import UIIcon from '../ui/UIIcon.vue';
 
 const { cluster } = defineProps<{ cluster: NetworkCluster }>();
@@ -132,22 +133,24 @@ function finishEditing(save: boolean) {
     </template>
     <template v-if="editing && cluster.suggestions.length" #below>
       <div :class="$style.places">
-        <span :class="$style.placesHeading">From its places</span>
-        <!-- Pressing one leaves the field focused, so that it is not saved before it is filled -->
-        <button
-          v-for="suggestion of cluster.suggestions"
-          :key="suggestion.name"
-          type="button"
-          :class="[$style.place, suggestion.name === draft.trim() && $style.chosen]"
-          :aria-pressed="suggestion.name === draft.trim()"
-          @mousedown.prevent
-          @click="fill(suggestion.name)"
-        >
-          {{ suggestion.name }}
-          <span :class="$style.placeCount">{{
-            suggestion.activities.toLocaleString('en-GB')
-          }}</span>
-        </button>
+        <span :class="$style.placesHeading">Suggested names</span>
+        <div :class="$style.placeButtons">
+          <!-- Pressing one leaves the field focused, so that it is not saved before it is filled -->
+          <UIButton
+            v-for="suggestion of cluster.suggestions"
+            :key="suggestion.name"
+            type="button"
+            :icon="suggestion.name === draft.trim() ? 'check' : undefined"
+            :aria-pressed="suggestion.name === draft.trim()"
+            @mousedown.prevent
+            @click="fill(suggestion.name)"
+          >
+            {{ suggestion.name }}
+            <span :class="$style.placeCount">{{
+              suggestion.activities.toLocaleString('en-GB')
+            }}</span>
+          </UIButton>
+        </div>
       </div>
     </template>
     <template v-if="cluster.alsoNamed.length" #details>
@@ -292,44 +295,28 @@ function finishEditing(save: boolean) {
 }
 .places {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375em;
-  padding: 0.5em 1em;
-  background: var(--background-strong);
+  flex-direction: column;
+  padding: 0.25em 0.5rem;
 }
 
+// As the sidebar's other labels
 .placesHeading {
   font-size: 0.75em;
   font-weight: 600;
   color: var(--color-mid);
+  padding-inline: 0.5rem;
 }
 
-.place {
-  all: unset;
-  cursor: pointer;
+.placeButtons {
   display: flex;
-  align-items: center;
-  gap: 0.375em;
-  font-size: 0.875em;
-  height: var(--tap-min);
-  padding-inline: 0.75em;
-  border: 1px solid var(--background-weak);
-  border-radius: calc(var(--tap-min) / 2);
-  background: var(--background-full);
+  flex-wrap: wrap;
 
-  &:hover,
-  &.chosen {
-    background: var(--background-mid);
-  }
-
-  &:focus-visible {
-    outline: revert;
+  > * {
+    margin: 0.25rem;
   }
 }
 
 .placeCount {
-  font-size: 0.875em;
   color: var(--color-mid);
 }
 </style>
