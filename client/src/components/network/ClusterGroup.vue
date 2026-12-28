@@ -104,6 +104,9 @@ function finishEditing(save: boolean) {
       </span>
       <span v-else :class="[$style.name, !cluster.name && !cluster.disconnected && $style.unnamed]">
         {{ cluster.date }}
+        <template v-if="cluster.countries.length">
+          · <span :class="$style.countries">{{ cluster.countries.join('/') }}</span>
+        </template>
       </span>
     </template>
     <template v-if="cluster.suggestion && !editing" #afterName>
@@ -192,6 +195,11 @@ function finishEditing(save: boolean) {
 .unnamed {
   font-style: italic;
   color: var(--color-mid);
+}
+
+// ISO codes, which would stand out in full capitals
+.countries {
+  font-variant-caps: all-small-caps;
 }
 
 // Within the name's line, as the row has no room above it

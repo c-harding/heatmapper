@@ -1057,6 +1057,16 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rapideditor/country-coder@npm:^6.0.0":
+  version: 6.0.0
+  resolution: "@rapideditor/country-coder@npm:6.0.0"
+  dependencies:
+    "@types/geojson": "npm:^7946.0.16"
+    which-polygon: "npm:^2.2.1"
+  checksum: 10c0/dbd797f34fb61dccb19ec76f44e6acdb820a1b06261104f1cb154bc4de356adc353ad44f448e67e6f2a8b8ecf90fbdf666696d2f511c1e719eb79964993f3ffd
+  languageName: node
+  linkType: hard
+
 "@rolldown/pluginutils@npm:1.0.0-rc.2":
   version: 1.0.0-rc.2
   resolution: "@rolldown/pluginutils@npm:1.0.0-rc.2"
@@ -1259,6 +1269,7 @@ __metadata:
   dependencies:
     "@mapbox/mapbox-gl-rtl-text": "npm:^0.3.0"
     "@mapbox/polyline": "npm:^1.2.1"
+    "@rapideditor/country-coder": "npm:^6.0.0"
     "@strava-heatmapper/shared": "npm:^0.1.0"
     "@types/geojson": "npm:^7946.0.16"
     "@types/mapbox__polyline": "npm:^1.0.5"
@@ -5565,6 +5576,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"lineclip@npm:^1.1.5":
+  version: 1.1.5
+  resolution: "lineclip@npm:1.1.5"
+  checksum: 10c0/3b4272a5fe67ce703825a0520003083c1b5412bfd8244e32879d7ce9ddfc429c2af78c608eb379037b404ea2937e60480c18925638235fdd6a821b4f4e4ef683
+  languageName: node
+  linkType: hard
+
 "lines-and-columns@npm:^1.1.6":
   version: 1.2.4
   resolution: "lines-and-columns@npm:1.2.4"
@@ -6711,6 +6729,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"quickselect@npm:^1.0.1":
+  version: 1.1.1
+  resolution: "quickselect@npm:1.1.1"
+  checksum: 10c0/8890dfe3c42d18e84fb5c18aee04da49b0f5b9d2a7196344c4451cb5660549a2bf770be866704a4a9e6c73d35475c599dd24cf78abcc19886ab54c019a952a37
+  languageName: node
+  linkType: hard
+
 "quickselect@npm:^3.0.0":
   version: 3.0.0
   resolution: "quickselect@npm:3.0.0"
@@ -6746,6 +6771,15 @@ __metadata:
     iconv-lite: "npm:~0.7.0"
     unpipe: "npm:~1.0.0"
   checksum: 10c0/d266678d08e1e7abea62c0ce5864344e980fa81c64f6b481e9842c5beaed2cdcf975f658a3ccd67ad35fc919c1f6664ccc106067801850286a6cbe101de89f29
+  languageName: node
+  linkType: hard
+
+"rbush@npm:^2.0.1":
+  version: 2.0.2
+  resolution: "rbush@npm:2.0.2"
+  dependencies:
+    quickselect: "npm:^1.0.1"
+  checksum: 10c0/dfaef8171ff1fb15924e0a84150cc23e31508d67a7821ddb948cd0a5d003f5a20406836866bb1a2dc1f1e2dee06aeb2ce02a1f61a4a8f84ccb792696f43883a7
   languageName: node
   linkType: hard
 
@@ -8726,6 +8760,16 @@ __metadata:
     is-weakmap: "npm:^2.0.2"
     is-weakset: "npm:^2.0.3"
   checksum: 10c0/3345fde20964525a04cdf7c4a96821f85f0cc198f1b2ecb4576e08096746d129eb133571998fe121c77782ac8f21cbd67745a3d35ce100d26d4e684c142ea1f2
+  languageName: node
+  linkType: hard
+
+"which-polygon@npm:^2.2.1":
+  version: 2.2.1
+  resolution: "which-polygon@npm:2.2.1"
+  dependencies:
+    lineclip: "npm:^1.1.5"
+    rbush: "npm:^2.0.1"
+  checksum: 10c0/4f712181fc086ccdc414aaf328cfbcd40b028a74496e70b97925afb247ec4f21f31c7ad171998ea47e19fe6f091aae38e25997eec880ef70cbe2556d74a8f27d
   languageName: node
   linkType: hard
 

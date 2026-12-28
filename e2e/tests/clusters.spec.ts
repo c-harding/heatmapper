@@ -380,3 +380,24 @@ test('a cluster centred where there is no town is offered those at its other cen
     await context.close();
   }
 });
+
+test('a cluster with no town to suggest says which countries it is in', async ({ browser }) => {
+  // The other athlete's activities are around London, where the places file has no town
+  const context = await newContext(browser, CONTEXT_OPTIONS);
+  try {
+    const page = await context.newPage();
+    await page.goto('/');
+    await loadButton(page).click();
+    await logIn(page, { athlete: 'Other Athlete' });
+    await expect(loadButton(page)).toHaveAccessibleName('Reload');
+    await page.goto('/network');
+    await expect(clusters(page).first()).toContainText('Unnamed · GB');
+    await expect(
+      clusters(page)
+        .first()
+        .getByRole('button', { name: /^Name it/ }),
+    ).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});

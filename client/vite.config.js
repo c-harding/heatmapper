@@ -89,6 +89,10 @@ export default defineConfig(({ mode }) => {
         '^/mock-strava/': { target: `http://localhost:${SERVER_PORT}` },
       },
     },
+    // As the workers are started as modules, which lets them load the country borders when needed
+    worker: {
+      format: 'es',
+    },
     build: {
       outDir: '../dist/client',
       sourcemap: true,

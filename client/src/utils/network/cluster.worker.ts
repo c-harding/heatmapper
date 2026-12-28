@@ -18,19 +18,21 @@ export type ClusterRequest = { request: number; activities: ClusterInput[] } & (
   /** With `secondary`, each cluster's secondary centres after its own place */
   | { type: 'places'; sizes: number[]; secondary: boolean }
   | { type: 'nearest'; sizes: number[]; towns: LatLng[] }
+  | { type: 'countries'; sizes: number[] }
 );
 
 export type ClusterResponse =
   | { request: number; type: 'cluster'; clusters: Clusters }
   | { request: number; type: 'places'; places: ClusterPlace[][] }
-  | { request: number; type: 'nearest'; clusters: (NearestCluster | undefined)[] };
+  | { request: number; type: 'nearest'; clusters: (NearestCluster | undefined)[] }
+  | { request: number; type: 'countries'; countries: string[][] };
 
 function split(activities: ClusterInput[], sizes: number[]): ClusterInput[][] {
   let start = 0;
   return sizes.map((size) => activities.slice(start, (start += size)));
 }
 
-function answer(data: ClusterRequest): ClusterResponse {
+async function answer(data: ClusterRequest): Promise<ClusterResponse> {
   const { request } = data;
   switch (data.type) {
     case 'cluster':
@@ -54,9 +56,19 @@ function answer(data: ClusterRequest): ClusterResponse {
         type: 'nearest',
         clusters: nearestClusters(split(data.activities, data.sizes), data.towns),
       };
+    case 'countries': {
+      // Only when asked, as the borders are large
+      const { clusterCountries } = await import('./countries');
+      return {
+        request,
+        type: 'countries',
+        countries: split(data.activities, data.sizes).map(clusterCountries),
+      };
+    }
   }
 }
 
 addEventListener('message', ({ data }: MessageEvent<ClusterRequest>) => {
-  postMessage(answer(data));
+  // A failure as an error event, as a throw in a handler would be, for the page to reject with
+  answer(data).then(postMessage, reportError);
 });

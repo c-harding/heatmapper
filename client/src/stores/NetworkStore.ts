@@ -19,6 +19,7 @@ import { allFilterFields, type FilterModel, makeMapItemFilter } from '@/types/Fi
 import { type ClusterPlace } from '@/utils/network/cluster';
 import {
   clusterInWorker,
+  countriesInWorker,
   nearestInWorker,
   placesInWorker,
   SupersededError,
@@ -59,6 +60,8 @@ export interface NetworkCluster extends MapItemGroup {
   suggestion?: Suggestion;
   /** The towns at each of its centres, its own first, to offer when it is named */
   suggestions: readonly Suggestion[];
+  /** For one with neither a name nor a suggestion, the countries it is in, by ISO code */
+  countries: readonly string[];
   /** Names of clusters that have since joined this one */
   alsoNamed: ClusterAlias[];
   /** Whether this gathers the activities that connect to nothing */
@@ -308,6 +311,9 @@ export const useNetworkStore = defineStore('network', () => {
   const suggestions = shallowRef<Readonly<Record<string, readonly Suggestion[]>>>({});
   const suggestionKey = (profile: string, id: string) => `${profile}:${id}`;
 
+  /** For clusters with neither a name nor a suggestion, the countries they are in, by the same key */
+  const countries = shallowRef<Readonly<Record<string, readonly string[]>>>({});
+
   /** The clusters of the last result, largest first, then the activities that connect to none */
   const clusters = computed<readonly NetworkCluster[]>(() => {
     const { profile, activities: list, groups, placed } = result.value;
@@ -350,6 +356,7 @@ export const useNetworkStore = defineStore('network', () => {
         name,
         suggestion: name ? undefined : suggestions.value[suggestionKey(profile, oldest.id)]?.[0],
         suggestions: suggestions.value[suggestionKey(profile, oldest.id)] ?? [],
+        countries: countries.value[suggestionKey(profile, oldest.id)] ?? [],
         alsoNamed,
         disconnected: false,
       });
@@ -362,6 +369,7 @@ export const useNetworkStore = defineStore('network', () => {
         stats: combineStats(items),
         date: 'Disconnected',
         suggestions: [],
+        countries: [],
         alsoNamed: [],
         disconnected: true,
       });
@@ -379,6 +387,9 @@ export const useNetworkStore = defineStore('network', () => {
 
   /** Each cluster's centre and reach as last found, by profile and cluster, with its size then */
   const places = new Map<string, { size: number; places: ClusterPlace[] }>();
+
+  /** Each cluster's countries as last found, by profile and cluster, with its size then */
+  const foundCountries = new Map<string, { size: number; countries: string[] }>();
 
   /** Asks the server for the towns near places not asked about before, in as many requests as it takes. */
   async function askPlaceTowns(queries: readonly PlaceQuery[]) {
@@ -496,6 +507,27 @@ export const useNetworkStore = defineStore('network', () => {
       changed = true;
     }
     if (changed) suggestions.value = next;
+
+    // The countries of those left with no name to show
+    const unnamed = all.filter(({ cluster, key }) => !cluster.name && !next[key]?.length);
+    const unknown = unnamed.filter(
+      ({ cluster, key }) => foundCountries.get(key)?.size !== cluster.items.length,
+    );
+    if (unknown.length) {
+      const found = await countriesInWorker(unknown.map(({ cluster }) => cluster.items));
+      unknown.forEach(({ cluster, key }, i) =>
+        foundCountries.set(key, { size: cluster.items.length, countries: found[i] }),
+      );
+    }
+    const nextCountries = Object.fromEntries(
+      unnamed.flatMap(({ key }) => {
+        const codes = foundCountries.get(key)?.countries;
+        return codes?.length ? [[key, codes]] : [];
+      }),
+    );
+    if (JSON.stringify(nextCountries) !== JSON.stringify(countries.value)) {
+      countries.value = nextCountries;
+    }
   }
 
   let suggesting = false;

@@ -25,7 +25,8 @@ let lastRequest = 0;
 type Message =
   | { type: 'cluster'; named: NamedPoint[] }
   | { type: 'places'; sizes: number[]; secondary: boolean }
-  | { type: 'nearest'; sizes: number[]; towns: LatLng[] };
+  | { type: 'nearest'; sizes: number[]; towns: LatLng[] }
+  | { type: 'countries'; sizes: number[] };
 
 /** Sends a request to a worker, and settles with its answer, or with `cancel`'s reason. */
 function ask(
@@ -129,4 +130,16 @@ export async function nearestInWorker(
   });
   if (response.type !== 'nearest') throw new Error('Not an answer to nearest clusters');
   return response.clusters;
+}
+
+/** For each cluster, the countries its lines are in, by ISO code, most first, off the main thread. */
+export async function countriesInWorker(
+  clusters: readonly (readonly ClusterInput[])[],
+): Promise<string[][]> {
+  const response = await ask((placeWorker ??= makeWorker()), clusters.flat(), {
+    type: 'countries',
+    sizes: clusters.map((cluster) => cluster.length),
+  });
+  if (response.type !== 'countries') throw new Error('Not an answer to countries');
+  return response.countries;
 }
