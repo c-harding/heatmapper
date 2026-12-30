@@ -4,25 +4,37 @@ export const SELECTED_SIDEBAR_ITEM_SELECTOR = 'sidebar-item-selected';
 
 <script setup lang="ts">
 import { type MapItem } from '@strava-heatmapper/shared/interfaces';
+import { computed } from 'vue';
+
+import { useSelectionStore } from '@/stores/SelectionStore';
+import { cancelTextSelection } from '@/utils/ui';
 
 import MapItemRow from '../map-item/MapItemRow.vue';
-import UIIcon from '../ui/UIIcon.vue';
 
-const {
-  item,
-  selected = false,
-  showCheckbox = false,
-} = defineProps<{
+const { item } = defineProps<{
   item: MapItem;
-  selected?: boolean;
-  showCheckbox?: boolean;
 }>();
 
 const emit = defineEmits<{
-  click: [value: MouseEvent];
-  touchstart: [];
-  dblclick: [value: MouseEvent];
+  zoomToSelected: [];
 }>();
+
+const selectionStore = useSelectionStore();
+
+const selected = computed(() => selectionStore.selected.has(item.id));
+
+function click(e: MouseEvent): void {
+  if (e.detail !== 1) return;
+
+  if (e.shiftKey) cancelTextSelection();
+
+  selectionStore.select(item.id, 'list', e.ctrlKey || e.metaKey, e.shiftKey);
+}
+
+function forceSelect(): void {
+  cancelTextSelection();
+  emit('zoomToSelected');
+}
 </script>
 
 <template>
@@ -33,18 +45,16 @@ const emit = defineEmits<{
       selected && SELECTED_SIDEBAR_ITEM_SELECTOR,
       selected && $style.selected,
     ]"
-    @click="emit('click', $event)"
-    @touchstart="emit('touchstart')"
-    @dblclick="emit('dblclick', $event)"
+    @click="click"
+    @dblclick="forceSelect"
   >
-    <template v-if="showCheckbox" #leading>
-      <UIIcon
-        :class="$style.checkbox"
-        :icon="selected ? 'check_circle_outline' : 'radio_button_unchecked'"
-        :label="selected ? 'Selected' : 'Not selected'"
-        inline
-        large
-      />
+    <template v-if="selectionStore.multiSelectionMode" #leading>
+      <i
+        role="img"
+        :aria-label="selected ? 'Selected' : 'Not selected'"
+        :class="['material-icons', $style.checkbox]"
+        >{{ selected ? 'check_circle_outline' : 'radio_button_unchecked' }}</i
+      >
     </template>
   </MapItemRow>
 </template>
@@ -66,6 +76,12 @@ const emit = defineEmits<{
   }
 
   .checkbox {
+    user-select: none;
+    width: 1em;
+    overflow: hidden;
+    vertical-align: middle;
+    align-self: center;
+    font-size: 1.5em;
     margin-inline: 4px;
   }
 

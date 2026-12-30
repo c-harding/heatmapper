@@ -67,7 +67,7 @@ function clickHeader() {
       <span :class="[$style.handleCurve, $style.bottom]" />
     </button>
 
-    <section ref="scrollable" :class="$style.scrollable">
+    <section ref="scrollable" data-sidebar-scroller :class="$style.scrollable">
       <slot />
     </section>
 

@@ -7,9 +7,8 @@ import { type FilterModel } from '@/types/FilterModel';
 import config from '@/utils/config';
 import { formatFullDateTime, formatSplitDate } from '@/utils/numberFormat';
 
-import SidebarItemLink from '../sidebar/SidebarItemLink.vue';
-import SidebarItemStats from '../sidebar/SidebarItemStats.vue';
-import { type StatIcon } from '../sidebar/StatsList.vue';
+import { formatItemStats } from '../sidebar/SidebarItemStats.vue';
+import StatsList, { type StatIcon } from '../sidebar/StatsList.vue';
 import StravaEmoji from '../strava-symbol/StravaEmoji.vue';
 import StravaIcon from '../strava-symbol/StravaIcon.vue';
 
@@ -17,6 +16,7 @@ const activityStore = useActivityStore();
 
 // This conditional must be in the component rather than the template, so that tree-shaking works
 const StravaActivitySymbol = config.USE_STRAVA_ICONS ? StravaIcon : StravaEmoji;
+const useTextLink = !config.USE_STRAVA_ICONS;
 
 const { item } = defineProps<{
   item: MapItem;
@@ -82,11 +82,19 @@ function booleanIcon<T extends MapItem>(
   return item[key] ? trueIcon : falseIcon;
 }
 
+const stats = computed(() => formatItemStats(item));
+
 const statsIcons = computed(() =>
   [
     !item.route && booleanIcon(item, 'isCommute', { icon: 'work', label: 'Commute' }, undefined),
     booleanIcon(item, 'isPrivate', { icon: 'lock', label: 'Private' }, undefined),
   ].filter((icon): icon is StatIcon => !!icon),
+);
+
+const stravaUrl = computed(() =>
+  item.route
+    ? `https://www.strava.com/routes/${item.id}`
+    : `https://www.strava.com/activities/${item.id}`,
 );
 </script>
 
@@ -106,11 +114,26 @@ const statsIcons = computed(() =>
       />
       <div v-if="device" :class="$style.device" v-text="device" />
       <div :class="$style.stats">
-        <SidebarItemStats :item :icons="statsIcons" />
+        <StatsList :stats :icons="statsIcons" />
       </div>
     </div>
     <div :class="$style.date" :title="fullDate" v-text="dateString.join('\n')" />
-    <SidebarItemLink :item :class="$style.link" />
+    <a
+      :href="stravaUrl"
+      target="_blank"
+      title="View in Strava"
+      :class="[$style.link, useTextLink && $style.textLink]"
+      @click.stop
+    >
+      <span :class="$style.mark">
+        <template v-if="useTextLink">
+          View on
+          <br />
+          Strava
+        </template>
+        <img v-else src="@/assets/strava.png" alt="" />
+      </span>
+    </a>
   </div>
 </template>
 
@@ -140,7 +163,55 @@ const statsIcons = computed(() =>
   }
 
   .link {
+    $size: 1.5em;
     grid-area: link;
+    align-self: stretch;
+    width: $size;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+
+    padding-inline-end: var(--row-inline-padding, 0px);
+    margin-inline-end: calc(-1 * var(--row-inline-padding, 0px));
+    padding-block: var(--row-block-padding, 0px);
+    margin-block: calc(-1 * var(--row-block-padding, 0px));
+
+    .mark {
+      display: block;
+      // On the mark rather than the link, as a rounded link would lose its corners from the target
+      border-radius: var(--control-border-radius);
+
+      > img {
+        display: block;
+        width: $size;
+        height: $size;
+      }
+    }
+
+    // In colour when focused too, as the greyscale would also grey its focus ring
+    &:not(:hover, :focus-visible) {
+      filter: grayscale(100%);
+    }
+
+    // Around the logo or text, as the link reaches into the row's padding to the sidebar's edge.
+    // Only the style is moved: the colour stays the browser's, which on the mark would be its text's.
+    &:focus-visible {
+      outline-style: none;
+
+      .mark {
+        outline-style: auto;
+        outline-color: inherit;
+        outline-offset: 2px;
+      }
+    }
+
+    &.textLink {
+      text-align: center;
+      width: auto;
+      font-size: 0.6rem;
+      color: var(--bold-color);
+    }
   }
 
   // margin instead of gap, so that empty areas take up no space

@@ -74,6 +74,14 @@ export const useSelectionStore = defineStore('selection', () => {
     }
   }
 
+  // Delete each entry rather than calling `selected.clear()`: Vue's reactive Set notifies every
+  // `selected.has(...)` subscriber on `clear()`, which would invalidate every row in the sidebar.
+  function clearSelected() {
+    for (const id of [...selected]) {
+      selected.delete(id);
+    }
+  }
+
   /**
    * Make a selection.
    *
@@ -100,7 +108,7 @@ export const useSelectionStore = defineStore('selection', () => {
     const flatIds = [ids].flat();
 
     if (!ctrlKey && !multiSelectionMode.value) {
-      selected.clear();
+      clearSelected();
     }
 
     if (shiftKey) {
@@ -126,20 +134,20 @@ export const useSelectionStore = defineStore('selection', () => {
   function lockSelection() {
     if (selected.size === 0) return;
     lockedSelection.value = new Set(selected);
-    selected.clear();
+    clearSelected();
     updateSource.value = 'options';
   }
 
   function releaseSelection() {
     if (!lockedSelection.value) return;
-    selected.clear();
+    clearSelected();
     lockedSelection.value.forEach((id) => selected.add(id));
     lockedSelection.value = undefined;
     updateSource.value = 'options';
   }
 
   function clearSelection() {
-    selected.clear();
+    clearSelected();
     updateSource.value = 'options';
   }
 

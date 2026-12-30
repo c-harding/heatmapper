@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-import UIIcon from '../ui/UIIcon.vue';
-
 export interface StatIcon {
   icon: string;
   label: string;
@@ -19,14 +17,14 @@ const filteredStats = computed(() => stats.filter(Boolean));
 <template>
   <div :class="$style.statsList">
     <div v-for="(stat, i) of filteredStats" :key="i" :class="$style.stat">{{ stat }}</div>
-    <UIIcon
+    <i
       v-for="({ icon, label }, i) of icons"
       :key="`icon-${i}`"
-      :class="$style.statIcon"
-      :icon
-      :label
-      inline
-    />
+      role="img"
+      :aria-label="label"
+      :class="['material-icons', $style.statIcon]"
+      >{{ icon }}</i
+    >
   </div>
 </template>
 
@@ -67,6 +65,12 @@ const filteredStats = computed(() => stats.filter(Boolean));
   }
 
   .statIcon {
+    user-select: none;
+    width: 1em;
+    overflow: hidden;
+    vertical-align: middle;
+    align-self: center;
+    font-size: 1em;
     margin-inline-start: 0.25em;
   }
 }

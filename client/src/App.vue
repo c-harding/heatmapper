@@ -55,18 +55,51 @@ function unfold() {
   scrollToSelected('instant');
 }
 
+let scrollFollowUp: number | undefined;
+
 // A scroll nobody can see is only a delay, and opening the sidebar during it catches the tail, so
 // animate it only while some of the row is on screen. `minimised` cannot answer that: it flips
-// when the slide starts, not when it ends.
+// when the slide starts, not when it ends. Long jumps across skipped `content-visibility: auto`
+// rows also use an instant scroll with a next-frame correction, because smooth `scrollIntoView`
+// computes its target once and lands short as revealed rows take their real height
+// (csswg-drafts#9833).
 function scrollToSelected(behavior?: ScrollBehavior) {
+  if (scrollFollowUp !== undefined) {
+    cancelAnimationFrame(scrollFollowUp);
+    scrollFollowUp = undefined;
+  }
+
   const el = document.querySelector(`.${SELECTED_SIDEBAR_ITEM_SELECTOR}`);
   if (!el) return;
-  const { left, right } = el.getBoundingClientRect();
-  const showing = Math.min(right, window.innerWidth) - Math.max(left, 0);
+
+  const rect = el.getBoundingClientRect();
+  const scroller = el.closest<HTMLElement>('[data-sidebar-scroller]');
+  const scrollerRect = scroller?.getBoundingClientRect();
+  // A row inside a skipped `content-visibility: auto` group has an empty rect until revealed.
+  const skipped = rect.width === 0 && rect.height === 0;
+  const far =
+    skipped ||
+    !scroller ||
+    !scrollerRect ||
+    Math.abs(rect.top - scrollerRect.top) > scroller.clientHeight * 2;
+  const showing = skipped
+    ? scrollerRect
+      ? Math.min(scrollerRect.right, window.innerWidth) - Math.max(scrollerRect.left, 0)
+      : 0
+    : Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0);
+
   el.scrollIntoView({
     block: 'nearest',
-    behavior: behavior ?? (showing > 0 ? 'smooth' : 'instant'),
+    behavior: behavior ?? (showing > 0 && !far ? 'smooth' : 'instant'),
   });
+  if (far) {
+    scrollFollowUp = requestAnimationFrame(() => {
+      scrollFollowUp = undefined;
+      if (el.isConnected && el.classList.contains(SELECTED_SIDEBAR_ITEM_SELECTOR)) {
+        el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      }
+    });
+  }
 }
 
 defineExpose({ mapItems: activityStore.mapItems });
