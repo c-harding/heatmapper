@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { provideExpandableGroups } from '@/services/useExpandableGroups';
 import useStickyHeader from '@/services/useStickyHeader';
@@ -31,6 +31,126 @@ const totals = computed(() =>
 );
 
 const sidebarItemListRef = ref<HTMLElement>();
+
+const DEFAULT_AVG_ITEM_HEIGHT = 44;
+const HEIGHT_SAMPLE_SIZE = 30;
+const MAX_SCAN_ROWS = 50;
+
+const avgItemHeight = ref(DEFAULT_AVG_ITEM_HEIGHT);
+
+let measureFrame: number | undefined;
+let lastMeasuredWidth = 0;
+
+function isRowLaidOut(row: HTMLElement): boolean {
+  // `checkVisibility({ contentVisibilityAuto: true })` returns false for descendants of a skipped
+  // element, not for the element carrying `content-visibility: auto` itself.
+  const target = row.firstElementChild ?? row;
+  return typeof target.checkVisibility === 'function'
+    ? target.checkVisibility({ contentVisibilityAuto: true })
+    : true;
+}
+
+function measureAvgItemHeight() {
+  const container = sidebarItemListRef.value;
+  if (!container) return;
+
+  const sample: HTMLElement[] = [];
+  const scroller = container.closest<HTMLElement>('[data-sidebar-scroller]');
+
+  // If scrolled into the middle of a large list, anchor on a visible row in the viewport so we
+  // do not scan thousands of skipped rows from the top.
+  if (scroller) {
+    const rect = scroller.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const anchor = hit?.closest<HTMLElement>('.sidebar-item-list > *');
+    if (anchor && container.contains(anchor)) {
+      let cur: Element | null = anchor;
+      while (cur instanceof HTMLElement && sample.length < HEIGHT_SAMPLE_SIZE) {
+        if (!isRowLaidOut(cur)) break;
+        sample.push(cur);
+        cur = cur.nextElementSibling;
+      }
+      cur = anchor.previousElementSibling;
+      while (cur instanceof HTMLElement && sample.length < HEIGHT_SAMPLE_SIZE) {
+        if (!isRowLaidOut(cur)) break;
+        sample.push(cur);
+        cur = cur.previousElementSibling;
+      }
+    }
+  }
+
+  if (sample.length === 0) {
+    const rows = container.querySelectorAll<HTMLElement>('.sidebar-item-list > *');
+    const limit = Math.min(rows.length, MAX_SCAN_ROWS);
+    for (let i = 0; i < limit && sample.length < HEIGHT_SAMPLE_SIZE; i += 1) {
+      const row = rows[i];
+      if (!isRowLaidOut(row)) {
+        if (sample.length > 0) break;
+        continue;
+      }
+      sample.push(row);
+    }
+  }
+
+  let total = 0;
+  let count = 0;
+  for (const row of sample) {
+    const height = row.getBoundingClientRect().height;
+    if (height > 0) {
+      total += height;
+      count += 1;
+    }
+  }
+
+  if (count > 0) {
+    avgItemHeight.value = Math.round((total / count) * 10) / 10;
+  }
+}
+
+function scheduleMeasure() {
+  if (measureFrame !== undefined) return;
+  measureFrame = requestAnimationFrame(() => {
+    measureFrame = undefined;
+    measureAvgItemHeight();
+  });
+}
+
+let resizeObserver: ResizeObserver | undefined;
+
+onMounted(() => {
+  const container = sidebarItemListRef.value;
+  if (!container) return;
+  lastMeasuredWidth = Math.round(container.getBoundingClientRect().width);
+  resizeObserver = new ResizeObserver((entries) => {
+    const width = Math.round(entries[0]?.contentRect.width ?? 0);
+    // Width changes wrap names and stack dates; ignore height changes to avoid a feedback loop.
+    if (width > 0 && width !== lastMeasuredWidth) {
+      lastMeasuredWidth = width;
+      scheduleMeasure();
+    }
+  });
+  resizeObserver.observe(container);
+  scheduleMeasure();
+});
+
+onBeforeUnmount(() => {
+  if (measureFrame !== undefined) cancelAnimationFrame(measureFrame);
+  resizeObserver?.disconnect();
+});
+
+watch(
+  [
+    () => selectionStore.visibleItems.length,
+    () => activityStore.useRoutes,
+    () => activityStore.groupLevel,
+    () => activityStore.filterFields.size,
+    areAllExpanded,
+  ],
+  async () => {
+    await nextTick();
+    scheduleMeasure();
+  },
+);
 
 const stickyTotals = computed(() => totals.value.showSelected || !!activityStore.groupLevel);
 
@@ -74,7 +194,7 @@ watch(selectionStore.selected, async () => {
         <SidebarItemStats :item="totals" />
       </div>
     </div>
-    <div ref="sidebarItemListRef">
+    <div ref="sidebarItemListRef" :style="{ '--avg-item-height': `${avgItemHeight}px` }">
       <template v-if="activityStore.groupLevel">
         <SidebarGroup
           v-for="group of selectionStore.visibleGroupedItems"

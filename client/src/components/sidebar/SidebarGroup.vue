@@ -50,9 +50,15 @@ const { heightPx: stickyHeaderHeightPx } = useStickyHeader();
 
 function toggleExpanded() {
   if (isExpanded.value) {
-    // When closing, scroll up if necessary so that the folded entry is still visible
-    if (groupRef.value && headerRef.value && groupRef.value.offsetTop < headerRef.value.offsetTop) {
-      groupRef.value?.scrollIntoView({ behavior: 'instant', block: 'start' });
+    // When closing, scroll up if necessary so that the folded entry is still visible.
+    // Viewport rects are used instead of `offsetTop` because `content-visibility: auto` applies
+    // layout containment, making the group itself the header's `offsetParent`.
+    if (
+      groupRef.value &&
+      headerRef.value &&
+      groupRef.value.getBoundingClientRect().top < headerRef.value.getBoundingClientRect().top
+    ) {
+      groupRef.value.scrollIntoView({ behavior: 'instant', block: 'start' });
     }
   }
   isExpanded.value = !isExpanded.value;
@@ -79,6 +85,7 @@ function clickGroup(e: MouseEvent) {
     ref="groupRef"
     role="group"
     :aria-labelledby="nameId"
+    :style="{ '--item-count': isExpanded ? group.items.length : 0 }"
     :class="[
       $style.sidebarGroup,
       allSelected && $style.allSelected,
@@ -124,6 +131,13 @@ function clickGroup(e: MouseEvent) {
 
 <style module lang="scss">
 .sidebarGroup {
+  // Omit `auto` so that filtering items out of an off-screen group does not leave a stale
+  // remembered height behind (csswg-drafts#7807): the group's item count is known exactly.
+  content-visibility: auto;
+  contain-intrinsic-block-size: calc(
+    var(--group-height, 50px) + var(--item-count, 0) * var(--avg-item-height, 44px)
+  );
+
   &:has(> :where(.sidebarGroupHeader:hover)) {
     &,
     & > .sidebarGroupHeader {
