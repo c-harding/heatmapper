@@ -47,17 +47,15 @@ const dateString = computed(() => formatSplitDate(startDate.value));
 
 const fullDate = computed(() => formatFullDateTime(startDate.value));
 
-// Only show device if not a route and device is in the required attribution list
-const device = computed(() => {
-  if (item.route) {
-    return undefined;
-  } else if (activityStore.filterFields.has('device')) {
-    return item.device;
-  } else if (config.ATTRIBUTION.some((brand) => item.device?.startsWith(brand))) {
-    return item.device;
-  } else {
-    return undefined;
-  }
+const equipment = computed(() => {
+  if (item.route) return;
+
+  const { device, gear } = item;
+  const showDevice =
+    activityStore.filterFields.has('device') ||
+    config.ATTRIBUTION.some((brand) => device?.startsWith(brand));
+  const gearName = gear && activityStore.gear.get(gear)?.name;
+  return [showDevice && device, gearName].filter(Boolean).join(' • ');
 });
 
 type TypedKeyOf<T extends object, V> = Exclude<
@@ -91,7 +89,7 @@ const statsIcons = computed(() =>
 </script>
 
 <template>
-  <div :class="[$style.mapItemRow, device && $style.hasDevice]">
+  <div :class="[$style.mapItemRow, equipment && $style.hasEquipment]">
     <div v-if="$slots.leading" :class="$style.leading">
       <slot name="leading" />
     </div>
@@ -104,7 +102,7 @@ const statsIcons = computed(() =>
         @pointerenter="checkNameClipped"
         v-text="item.name"
       />
-      <div v-if="device" :class="$style.device" v-text="device" />
+      <div v-if="equipment" :class="$style.equipment" v-text="equipment" />
       <div :class="$style.stats">
         <SidebarItemStats :item :icons="statsIcons" />
       </div>
@@ -148,8 +146,7 @@ const statsIcons = computed(() =>
     margin-inline-end: 4px;
   }
 
-  &.hasDevice {
-    // Increase the height to accommodate the device information
+  &.hasEquipment {
     min-height: max(49px, var(--tap-min));
   }
 
@@ -165,9 +162,11 @@ const statsIcons = computed(() =>
     @include typography.optical-centre($lines: 3);
   }
 
-  .device {
+  .equipment {
     font-size: 0.75em;
     color: var(--color-mid);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
 
     @include typography.optical-centre;
   }
