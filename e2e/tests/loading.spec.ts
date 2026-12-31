@@ -11,7 +11,7 @@ import {
 } from './helpers';
 import { expect, test } from './test';
 
-test('every gear is fetched once', async ({ page }) => {
+test('gear is fetched once and shown with the activity distance', async ({ page }) => {
   const since = new Date();
   await page.goto('/');
   await loadButton(page).click();
@@ -24,6 +24,12 @@ test('every gear is fetched once', async ({ page }) => {
       .flatMap((kind) => [1, 2, 3, 4, 5, 6, 7].map((n) => `/api/v3/gear/${kind}${n}`))
       .sort(),
   );
+
+  const rows = page.locator('.sidebar-item-list > *');
+  const ride = rows.filter({ hasText: 'Monday ride' }).first();
+  await expect(ride.getByText('Monday bike')).toBeVisible();
+  await expect(ride.getByText(/\d km/)).toBeVisible();
+  await expect(rows.filter({ hasText: 'Sunday run' }).first()).toContainText('Sunday shoes');
 });
 
 test('a second load only asks for activities since the newest', async ({ page }) => {
